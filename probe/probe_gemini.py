@@ -7,74 +7,73 @@ import subprocess
 import sys
 
 MODEL = "gemini-3.1-flash-lite"
+QUESTION = (
+    "Use Google Search. What was the closing value of the FTSE 100 index on the most "
+    "recent trading day, and what date was that?"
+)
 SCHEMA = {
     "type": "object",
     "properties": {
-        "latest_version": {"type": "string"},
-        "release_year": {"type": "integer"},
-        "channel": {"type": "string", "enum": ["stable", "beta", "unknown"]},
+        "close": {"type": "number"},
+        "date": {"type": "string"},
+        "direction": {"type": "string", "enum": ["up", "down", "flat", "unknown"]},
     },
-    "required": ["latest_version", "release_year", "channel"],
+    "required": ["close", "date", "direction"],
     "additionalProperties": False,
 }
 
 
 def err(exc):
-    return f"{type(exc).__name__}: code={getattr(exc, 'code', None)} {str(exc)[:400]}"
+    return f"{type(exc).__name__}: code={getattr(exc, 'code', None)} {str(exc)[:300]}"
 
 
-async def raw_search(client, types):
-    resp = await client.aio.models.generate_content(
-        model=MODEL,
-        contents="In one sentence: latest stable Python release?",
-        config=types.GenerateContentConfig(
-            tools=[types.Tool(google_search=types.GoogleSearch())], max_output_tokens=200
-        ),
-    )
+def grounding(resp):
     meta = resp.candidates[0].grounding_metadata if resp.candidates else None
     chunks = getattr(meta, "grounding_chunks", None) or []
-    print(f"RAW OK text={bool(resp.text)} chunks={len(chunks)}")
+    queries = getattr(meta, "web_search_queries", None) or []
+    return len(chunks), len(queries)
 
 
-async def strict(client, types, i):
+async def variant(client, types, name, i, **cfg):
     try:
         resp = await client.aio.models.generate_content(
             model=MODEL,
-            contents="Search the web: what is the latest stable release of Python?",
+            contents=QUESTION,
             config=types.GenerateContentConfig(
                 tools=[types.Tool(google_search=types.GoogleSearch())],
-                response_mime_type="application/json",
-                response_json_schema=SCHEMA,
-                max_output_tokens=500,
+                max_output_tokens=600,
+                **cfg,
             ),
         )
     except Exception as exc:
-        print(f"STRICT {i} ERROR {err(exc)}")
+        print(f"{name} {i} ERROR {err(exc)}")
         return False
-    meta = resp.candidates[0].grounding_metadata if resp.candidates else None
-    chunks = getattr(meta, "grounding_chunks", None) or []
-    try:
-        data = json.loads(resp.text or "")
-    except ValueError:
-        print(f"STRICT {i} NOT_JSON chunks={len(chunks)}")
-        return False
-    ok = (
-        isinstance(data, dict)
-        and set(data) == set(SCHEMA["required"])
-        and isinstance(data["latest_version"], str)
-        and isinstance(data["release_year"], int)
-        and data["channel"] in ("stable", "beta", "unknown")
-    )
-    print(f"STRICT {i} json=True schema_ok={ok} keys={sorted(data)} chunks={len(chunks)}")
-    return ok and bool(chunks)
+    chunks, queries = grounding(resp)
+    schema_ok = None
+    if "response_mime_type" in cfg:
+        try:
+            data = json.loads(resp.text or "")
+            schema_ok = (
+                isinstance(data, dict)
+                and set(data) == set(SCHEMA["required"])
+                and isinstance(data["close"], (int, float))
+                and isinstance(data["date"], str)
+                and data["direction"] in SCHEMA["properties"]["direction"]["enum"]
+            )
+        except ValueError:
+            schema_ok = "NOT_JSON"
+    print(f"{name} {i} chunks={chunks} queries={queries} schema_ok={schema_ok}")
+    return schema_ok is True and chunks > 0
 
 
 async def accrue_paths():
     from accrue import LLMStep, web_search
     from accrue.steps.base import StepContext
 
-    ctx = StepContext(row={"topic": "Python"}, fields={}, prior_results={})
-    out = await web_search("Latest stable release of {topic}?", model=MODEL, max_tokens=800)(ctx)
+    ctx = StepContext(row={"index": "FTSE 100"}, fields={}, prior_results={})
+    out = await web_search(
+        "Most recent closing value of the {index} and its date?", model=MODEL, max_tokens=800
+    )(ctx)
     srcs = out["sources"]
     print(
         f"WEB_SEARCH context={bool(out['__web_context'])} sources={len(srcs)} "
@@ -83,23 +82,23 @@ async def accrue_paths():
     step = LLMStep(
         "s",
         fields={
-            "latest_version": {"prompt": "Latest stable {topic} version", "type": "String"},
-            "release_year": {"prompt": "Year it was released", "type": "Number"},
-            "is_lts": {"prompt": "Is it a long-term support release?", "type": "Boolean"},
+            "close": {"prompt": "Most recent closing value of the {index}", "type": "Number"},
+            "close_date": {"prompt": "Date of that close (YYYY-MM-DD)", "type": "Date"},
+            "rose": {"prompt": "Did it rise that day?", "type": "Boolean"},
         },
         model=MODEL,
         grounding=True,
         max_tokens=800,
     )
-    res = await step.run(ctx)
-    vals = res.values
-    print(
-        "GROUNDING types="
-        + json.dumps({k: type(v).__name__ for k, v in vals.items() if k != "sources"})
-        + f" sources={len(vals.get('sources') or [])}"
-        + f" source_keys={sorted((vals.get('sources') or [{}])[0])}"
-        + f" usage_in={getattr(res.usage, 'prompt_tokens', None)}"
-    )
+    for i in (1, 2):
+        res = await step.run(ctx)
+        vals = res.values
+        srcs = vals.get("sources") or []
+        print(
+            f"GROUNDING {i} types="
+            + json.dumps({k: type(v).__name__ for k, v in vals.items() if k != "sources"})
+            + f" sources={len(srcs)} source_keys={sorted(srcs[0]) if srcs else []}"
+        )
 
 
 async def main():
@@ -108,22 +107,33 @@ async def main():
 
     client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"])
     try:
-        await raw_search(client, types)
-    except Exception as exc:
-        print(f"RAW ERROR {err(exc)}")
-        return 1
-    try:
         await accrue_paths()
     except Exception as exc:
         print(f"ACCRUE ERROR {err(exc)}")
-    results = [await strict(client, types, i) for i in range(1, 4)]
-    print(f"STRICT RESULT {sum(results)}/3")
+    for i in (1, 2, 3):
+        await variant(client, types, "PLAIN", i)
+    for i in (1, 2, 3):
+        await variant(client, types, "JSONMODE", i, response_mime_type="application/json")
+    ok = []
+    for i in (1, 2, 3):
+        ok.append(
+            await variant(
+                client,
+                types,
+                "STRICT",
+                i,
+                response_mime_type="application/json",
+                response_json_schema=SCHEMA,
+            )
+        )
+    print(f"STRICT RESULT {sum(ok)}/3")
     rc = subprocess.run(
         [
             sys.executable,
             "-m",
             "pytest",
             "-q",
+            "-rs",
             "tests/integration/test_web_search_live.py",
             "-k",
             "gemini",
@@ -133,7 +143,8 @@ async def main():
         capture_output=True,
         text=True,
     )
-    print("LIVE_TEST " + (rc.stdout.strip().splitlines() or ["?"])[-1])
+    for line in rc.stdout.strip().splitlines()[-4:]:
+        print("LIVE_TEST " + line[:300])
     return 0
 
 
