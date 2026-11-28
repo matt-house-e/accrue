@@ -49,6 +49,7 @@ pytest tests/integration/       # Integration tests, opt-in only
 pytest -x -q                    # Fast fail
 pytest --cov --cov-report=term --cov-report=html   # Coverage (HTML in htmlcov/; CI uploads it from the ubuntu 3.13 leg)
 python -m tests.test_public_api --update   # Regenerate the public API snapshot
+ACCRUE_SCHEDULED=1 pytest -m scheduled     # Scheduled-only tests (price-table dates); CI runs them weekly
 python -m build                 # Build package
 pip install -e ".[dev]"         # Dev install
 pip install -e ".[anthropic]"   # With Anthropic provider

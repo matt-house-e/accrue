@@ -98,14 +98,7 @@ LLMStep("creative",
 
 The `max_workers` setting controls how many rows are processed concurrently within each step (via `asyncio.Semaphore`). Set it based on your provider's rate limits.
 
-**OpenAI GPT-4.1 nano/mini guidance:**
-
-| Tier | Spend threshold | Recommended `max_workers` |
-|------|----------------|--------------------------|
-| Tier 1 | $5 | 5--10 |
-| Tier 2 | $50 | 20--50 |
-| Tier 3 | $100 | 50--100 |
-| Tier 5 | $1,000 | 100--200 |
+Limits depend on the provider, the model and your account's tier, so check your provider's limits page. As a guide, OpenAI's lowest paid tier allows 5,000 requests and 2M tokens a minute on `gpt-6-luna`, accrue's default ([model page](https://developers.openai.com/api/docs/models/gpt-6-luna)), which leaves room for `max_workers=10` to `50`. Raise it as your tier grows.
 
 Setting `max_workers` too high for your tier results in 429 rate-limit errors. The retry logic handles these with exponential backoff, but throughput will be lower than using the right concurrency level.
 

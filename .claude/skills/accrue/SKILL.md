@@ -147,7 +147,7 @@ Summarise what you found in two or three lines. If a fetch fails, use [providers
 
 | Use case | Model | Why |
 |----------|-------|-----|
-| Most enrichment | `gpt-6-luna` or `claude-haiku-5-5` | Good cost/quality for structured extraction. Accrue's default, `gpt-4.1-mini`, shuts down 2027-01-14: set `model=` |
+| Most enrichment | `gpt-6-luna` or `claude-haiku-5-5` | Good cost/quality for structured extraction. `gpt-6-luna` is accrue's default |
 | High-volume classification | `claude-haiku-5-5` or `gpt-6-luna` | Cheapest |
 | Complex inference | `claude-sonnet-5-5` or `gpt-6.2-sol` | Better reasoning |
 | Hardest judgement calls | `claude-opus-5-5` | Highest quality |
@@ -159,7 +159,7 @@ Summarise what you found in two or three lines. If a fetch fails, use [providers
 ### Prompt Crafting
 
 Read [prompts.md](references/prompts.md). Key rules:
-- **GPT-4.1 is literal.** Be explicit. Repeat key instructions at the start and end. No implicit reasoning.
+- **OpenAI models are literal.** Be explicit. Repeat key instructions at the start and end. `gpt-6-luna` (the default) reasons on its own, so don't ask for chain-of-thought.
 - **Claude likes XML tags** in `system_prompt_header` and needs less repetition.
 - **Always give a fallback:** "If the information is unavailable, return null."
 - Apply anything model-specific from the docs you fetched.

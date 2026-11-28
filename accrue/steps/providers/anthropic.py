@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 import logging
 import os
 import re
@@ -18,7 +17,7 @@ from typing import Any
 from ...core.exceptions import StepError
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
-from .base import BatchRequest, BatchResult, LLMAPIError, LLMResponse
+from .base import BatchRequest, BatchResult, LLMAPIError, LLMResponse, is_json
 
 logger = logging.getLogger(__name__)
 
@@ -307,7 +306,7 @@ class AnthropicClient:
                 model,
                 max_tokens,
             )
-        elif stop_reason == "max_tokens" and not _is_json(content):
+        elif stop_reason == "max_tokens" and not is_json(content):
             raise LLMAPIError(
                 f"Anthropic response for model '{model}' was truncated at "
                 f"max_tokens={max_tokens}; the JSON is incomplete. Raise the "
@@ -749,18 +748,6 @@ def _temperature_hint(model: str, exc: Exception) -> str:
         "provider_kwargs; if accrue sent it, please report it at "
         "https://github.com/matt-house-e/accrue/issues."
     )
-
-
-def _is_json(content: str) -> bool:
-    """True when *content* (optionally fenced) parses as JSON."""
-    text = content.strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text)
-    try:
-        json.loads(text)
-    except ValueError:
-        return False
-    return True
 
 
 def _to_anthropic_content(content: Any) -> Any:

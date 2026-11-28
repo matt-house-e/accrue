@@ -7,7 +7,7 @@ or `backlog`, not code.
 | What | Trigger | Where |
 |---|---|---|
 | `@claude` bot | Comment `@claude <ask>` on an issue, PR or review (`@claude review` for a PR review) | `.github/workflows/claude.yml` |
-| Repo maintenance | Monthly (1st, 06:00 UTC), or run by hand | `.github/workflows/maintenance.yml` |
+| Repo maintenance | Monthly (1st, 06:00 UTC), or run by hand. Its price sweep re-checks provider prices and deprecations and opens one PR when they changed | `.github/workflows/maintenance.yml` |
 | Issue triage | New issue: an accrue pipeline labels it | `accrue-triage.yml` + `.github/scripts/triage_issue.py` |
 | Private-terms check | PRs, issues, comments and reviews | `.github/workflows/private-terms.yml` |
 | Private-terms guard | Before `git commit` / `gh` writes; pre-commit | `.claude/hooks/private-terms.sh`, `.pre-commit-config.yaml` |

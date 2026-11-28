@@ -13,6 +13,11 @@ name: Repo maintenance (scheduled)
 #  - The tool list includes `gh run` and `gh pr` so the agent can see red CI
 #    and stuck PRs.
 #  - Sonnet, not Opus: nothing here is beyond grep and `gh issue list`.
+#  - The price sweep is its own job so only it gets write access. It opens
+#    at most ONE pull request (updating an open one rather than adding a
+#    second), never merges it, and posts nothing when nothing changed.
+#    tests/test_price_freshness.py is its safety net: the weekly scheduled
+#    test run fails if a "Last verified" date gets older than 120 days.
 
 on:
   schedule:
@@ -85,3 +90,89 @@ jobs:
             --max-turns 40
             --model claude-sonnet-5
             --allowedTools "Read,Grep,Glob,Bash(gh issue:*),Bash(gh pr:*),Bash(gh run:*),Bash(git:*),Bash(grep:*),Bash(find:*)"
+
+  price-sweep:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          # Don't leave the workflow's GITHUB_TOKEN in git config: pushes made
+          # with it trigger no pull_request workflows, so the sweep PR would
+          # never get its required checks. The action's own GitHub App token
+          # is used instead.
+          persist-credentials: false
+
+      - uses: anthropics/claude-code-action@v1
+        continue-on-error: true
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            TODAY: run `date -u +%F` and use that date.
+
+            Model price and deprecation sweep for accrue. Read CLAUDE.md first.
+
+            The one home for exact per-model prices is the "Models and prices"
+            table in .claude/skills/accrue/references/providers.md. Every row
+            has a "Last verified" date. Everywhere else uses rounded estimates
+            or links to that table. Accrue's library code holds no prices.
+
+            1. Read the official pages (WebFetch; follow redirects):
+               - OpenAI: https://developers.openai.com/api/docs/pricing and
+                 https://developers.openai.com/api/docs/deprecations
+               - Anthropic: https://platform.claude.com/docs/en/about-claude/pricing
+                 and https://platform.claude.com/docs/en/about-claude/model-deprecations
+               - Google: https://ai.google.dev/gemini-api/docs/pricing and
+                 https://ai.google.dev/gemini-api/docs/deprecations
+               If a page cannot be read, say so in the run log and do not
+               change anything for that provider.
+            2. Compare each row of the table (price in and out, notes) with
+               what the pages say now.
+            3. Find every model ID accrue references:
+               `grep -rnoE "(gpt|o[0-9]|claude|gemini)-[a-z0-9.-]+" accrue docs examples README.md .claude/skills`
+               (skip tests/: tests that pin an old model do so on purpose).
+               Flag any that is retired, or has a shutdown or retirement date
+               within 120 days of today. The defaults matter most:
+               `LLMStep(model=...)` in accrue/steps/llm.py and the
+               `web_search()` defaults in accrue/utils/web_search.py.
+            4. Decide whether there is a change:
+               - a price in the table differs from the provider's page,
+               - a referenced model is retired or within 120 days of shutdown,
+               - or any "Last verified" date is more than 90 days old (the
+                 weekly tests fail at 120; re-verify and refresh it).
+               If none of these, print "clean: prices and models current"
+               and stop. Do not open a PR, issue or comment.
+            5. If there is a change, make it on a branch named
+               `chore/model-price-sweep`. If that branch already exists on
+               the remote, `git fetch origin chore/model-price-sweep` and
+               `git switch chore/model-price-sweep` first, then build on it.
+               Never force-push and never push any other branch.
+               - update the table rows, the notes under it, and the
+                 "Last verified" date of every row you re-checked;
+               - replace retired or soon-retired IDs in docs, examples and
+                 the skill with the provider's recommended replacement;
+               - if a library default (step 3) is affected, do NOT change
+                 code: say so at the top of the PR body, since a default
+                 change needs a CHANGELOG "Behaviour change" entry and a
+                 human decision;
+               - keep rounded figures elsewhere (README cost table,
+                 docs/getting-started/claude-code-skill.md, examples/README.md)
+                 roughly consistent and marked as estimates.
+               Commit as `chore: Model price and deprecation sweep (YYYY-MM-DD)`.
+            6. Open ONE pull request. First check for an open one:
+               `gh pr list --state open --head chore/model-price-sweep`.
+               If it exists, push to that branch and rewrite its body with
+               `gh pr edit <n> --body-file`; otherwise `gh pr create`. The
+               body lists each change with its source URL and the old and new
+               value. Never merge the pull request, never approve it, and
+               never push to main.
+          claude_args: |
+            --max-turns 60
+            --model claude-sonnet-5
+            --allowedTools "Read,Edit,Write,Grep,Glob,WebFetch,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git fetch:*),Bash(git switch:*),Bash(git checkout -b chore/model-price-sweep:*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin chore/model-price-sweep),Bash(git push origin chore/model-price-sweep),Bash(grep:*),Bash(date:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr create:*),Bash(gh pr edit:*)"
+            --disallowedTools "Bash(gh pr merge:*),Bash(gh pr review:*),Bash(git push --force:*),Bash(git push -f:*)"

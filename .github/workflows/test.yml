@@ -29,6 +29,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
+    env:
+      # Tests marked `scheduled` (price-table freshness) run only in the
+      # weekly scheduled run, not on PRs or pushes: see tests/conftest.py.
+      ACCRUE_SCHEDULED: ${{ github.event_name == 'schedule' && '1' || '' }}
     defaults:
       run:
         # bash on Windows too: pwsh only fails a step on the *last* command's

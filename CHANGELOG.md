@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> **Behaviour change.** `LLMStep`'s default model is now `gpt-6-luna` instead of `gpt-4.1-mini`, which OpenAI shuts down on 2027-01-14. It stays on OpenAI and your `OPENAI_API_KEY`, and costs less ($0.10 / $0.50 per million tokens against $0.40 / $1.60). It is a reasoning model, so `temperature` is not sent and its reasoning tokens count against `max_tokens`. Outputs can differ from the old model's, and the cache key includes the model, so steps without `model=` re-run once. `web_search()` already defaults to it on OpenAI (#201). To keep the old model until it shuts down, pass `model="gpt-4.1-mini"`. (#207)
+
 ### Added
 - **`web_search()` runs on Anthropic, OpenAI or Google.** The model name picks the provider, as `LLMStep` does, or pass `client=`. New `max_searches`, `max_tokens` and `provider_kwargs` parameters, and rate limits and 5xx errors are retried twice. (#201)
 
@@ -17,8 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docs: the web search guide leads with `grounding=True`**, and presents `web_search()` as search then analyse, for batch pricing and cached research. (#201)
 - **The `/accrue` Claude Code skill and the API reference match the 1.6 API**, including Claude 5.x models, `plan()` cost estimates and checks against the installed package. (#191)
 - **Docs: `provider_kwargs` is part of the cache key**, as the code has it (the docs said it wasn't). The providers guide also shows a proxy `http_client` that works with `httpx2` or `httpx`, and the `/accrue` skill's OpenAI and Gemini models and prices are current. (#202)
+- **Prices have one home.** Exact per-model prices live only in the `/accrue` skill's table (`.claude/skills/accrue/references/providers.md`), each row with a "Last verified" date; the README and docs give rounded estimates and link to it. The monthly maintenance workflow re-checks the providers' pricing and deprecation pages and opens one PR when something changed, and the weekly scheduled tests fail if a date is over 120 days old. Docs and examples no longer use `gemini-2.5-flash`. (#207)
 
 ### Fixed
+- **An OpenAI reply cut off at `max_tokens` fails once with a clear error.** When a Responses API reply stops at `max_output_tokens` before the JSON is complete (a reasoning model can spend the budget thinking), the row now fails with "truncated at max_tokens" instead of being retried with the same budget, as Anthropic replies already did. (#207)
 - **`GoogleClient(http_client=...)` works.** It passed the client as `http_options={"client": ...}`, which google-genai rejects with a `ValidationError`; it now uses `httpx_async_client`. The `google` extra now needs `google-genai>=1.46.0`, the first release with that option. (#192)
 - **Gemini 5xx and 429 errors are retried.** google-genai's `ServerError` and `ClientError` were classified with no status code, so a 500 or 503 was never retried. They now carry their HTTP status; 408, 429 and 5xx are retryable. (#193)
 - **Cached and thinking tokens are counted for OpenAI and Gemini.** OpenAI `cached_tokens` (and `cache_write_tokens`, where the SDK reports it) and Gemini `cached_content_token_count` now fill the cache-token fields instead of `prompt_tokens`, and Gemini `thoughts_token_count` counts as output. (#194)

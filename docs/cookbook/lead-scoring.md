@@ -52,7 +52,7 @@ pipeline = Pipeline([
                 "default": "Weak",
             },
         },
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 
     # Step 2: Deep score -- only runs for Enterprise leads
@@ -84,7 +84,7 @@ pipeline = Pipeline([
         },
         depends_on=["classify"],
         run_if=is_enterprise,
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 
     # Step 3: Generate outreach -- skips Low tier leads entirely
@@ -111,7 +111,7 @@ pipeline = Pipeline([
         },
         depends_on=["deep_score"],
         skip_if=is_low_tier,
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 ])
 

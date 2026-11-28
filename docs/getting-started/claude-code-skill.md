@@ -61,11 +61,11 @@ The skill picks settings with rationale:
 - **Cache & checkpoint** -- Always recommended
 - **Batch mode** -- For large datasets where latency isn't critical
 
-It references model-specific prompt cookbooks (GPT-4.1 is hyper-literal; Claude prefers XML) and recommends `provider_kwargs` like Anthropic adaptive thinking when relevant.
+It references model-specific prompt cookbooks (OpenAI models are literal; Claude prefers XML) and recommends `provider_kwargs` like Anthropic adaptive thinking when relevant.
 
 ### Phase 5: Present & Confirm
 
-Before writing any code, the skill presents a structured summary:
+Before writing any code, the skill presents a structured summary. The costs in it are estimates, worked out from the skill's [model and price table](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md); the figures below are illustrative:
 
 ```
 ## Enrichment Plan

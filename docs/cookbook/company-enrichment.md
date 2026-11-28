@@ -81,7 +81,7 @@ pipeline = Pipeline([
             },
         },
         depends_on=["research"],
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 
     # Step 3: Synthesis
@@ -100,7 +100,7 @@ pipeline = Pipeline([
             },
         },
         depends_on=["classify"],
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 ])
 

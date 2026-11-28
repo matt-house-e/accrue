@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -38,7 +40,7 @@ class BatchRequest:
             (e.g. ``"row-42"``).
         messages: Chat messages in the standard ``[{"role": ..., "content": ...}]``
             format.
-        model: Model identifier (e.g. ``"gpt-4.1-mini"``).
+        model: Model identifier (e.g. ``"gpt-6-luna"``).
         temperature: Sampling temperature.
         max_tokens: Maximum response tokens.
         response_format: Optional structured output format dict.
@@ -274,3 +276,19 @@ def reject_document_blocks(messages: list[dict[str, Any]], provider: str) -> Non
         raise StepError(
             f"{provider} does not support attachments= yet; use AnthropicClient (claude-* models)"
         )
+
+
+def is_json(content: str) -> bool:
+    """True when *content* (optionally fenced in triple backticks) parses as JSON.
+
+    Used by the adapters to tell a response cut off at ``max_tokens`` (broken
+    JSON) from one that happened to end exactly at the limit.
+    """
+    text = content.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text)
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
