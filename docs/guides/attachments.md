@@ -50,9 +50,28 @@ doc.sha256   # hex digest of the bytes — the cache identity
 
 Frozen dataclass, and its `repr` prints the title, media type, and byte count — never the bytes.
 
-## Anthropic only
+## Provider support
 
-Attachments go out as Anthropic `document` blocks with a base64 source. `OpenAIClient` and `GoogleClient` raise `StepError` before any network call if a step hands them document blocks. Use a `claude-*` model (the provider is auto-detected from the model prefix).
+| | Anthropic | OpenAI | Gemini | OpenAI-compatible (`base_url`) |
+|---|---|---|---|---|
+| Realtime | Yes | Yes | Yes | No |
+| Batch (`batch=True`) | Yes | Yes | No batch path, runs realtime | No |
+| Media types | Passed through | PDF | PDF | None |
+| Sent as | base64 `document` block | base64 `input_file` (realtime) or `file` (batch) part | inline `application/pdf` part | |
+| Title | Document title | Filename | A text line before the document | |
+
+The provider is picked from the model name, so the same pipeline runs on each by changing `model=`.
+
+**What can't be sent fails the row.** On OpenAI and Gemini, accrue checks the documents before any call and gives the row a `StepError` naming the row, model and reason. No call is made for that row, realtime or batch, and the other rows carry on. It refuses:
+
+- a media type other than `application/pdf`, or an empty file
+- a `base_url` client, because gateways differ in how they handle files
+- an OpenAI model that takes text only, such as `gpt-oss-120b`: OpenAI sends a PDF's text and page images to the model, so it needs one that accepts images
+- a Gemini speech or embedding model
+
+The lists of models cover the ones known to refuse. The provider answers for any other.
+
+On GPT-5.6 and later, OpenAI renders PDF pages at high detail by default on the realtime path. Batch requests have no detail setting, so input tokens can differ between the two.
 
 ## Caching
 
@@ -73,13 +92,13 @@ Enough to tell two attachments apart, without putting a megabyte of base64 into 
 
 Providers cap request size, and attachments are where you hit the caps. Base64 encoding inflates every file by 4/3, so 25 MB of PDFs is about 34 MB on the wire.
 
-| Limit | Anthropic | OpenAI |
-|---|---|---|
-| One request | 32 MB | none documented, not checked |
-| One batch submission | 256 MB (and 100,000 requests) | 200 MB input file (and 50,000 requests) |
-| PDF pages per request | 600, or 100 under a 1M-token context window | n/a (attachments are Anthropic-only) |
+| Limit | Anthropic | OpenAI | Gemini |
+|---|---|---|---|
+| One request | 32 MB | 50 MB across its files | 50 MB inline, for PDFs |
+| One batch submission | 256 MB (and 100,000 requests) | 200 MB input file (and 50,000 requests) | no batch path |
+| PDF pages | 600 per request, or 100 under a 1M-token context window | none documented | 1,000 per file |
 
-Sources: Anthropic [request size limits](https://platform.claude.com/docs/en/api/overview#request-size-limits), [batch limitations](https://platform.claude.com/docs/en/build-with-claude/batch-processing#batch-limitations), [PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support); OpenAI [Batch API](https://developers.openai.com/api/docs/guides/batch). accrue reads MB as 1,000,000 bytes, the conservative reading.
+Sources: Anthropic [request size limits](https://platform.claude.com/docs/en/api/overview#request-size-limits), [batch limitations](https://platform.claude.com/docs/en/build-with-claude/batch-processing#batch-limitations), [PDF support](https://platform.claude.com/docs/en/build-with-claude/pdf-support); OpenAI [file inputs](https://developers.openai.com/api/docs/guides/file-inputs), [Batch API](https://developers.openai.com/api/docs/guides/batch); Gemini [file input methods](https://ai.google.dev/gemini-api/docs/file-input-methods), [document processing](https://ai.google.dev/gemini-api/docs/document-processing). accrue reads MB as 1,000,000 bytes and counts base64, the conservative readings: 50 MB is about 37 MB of PDFs.
 
 What accrue does about them:
 
@@ -100,7 +119,7 @@ A custom client without these attributes is not checked.
 
 **Pages and tokens are not checked.** Counting PDF pages reliably means parsing the PDF (page trees, compressed object streams, incremental updates), and accrue does not take a PDF dependency for that; a regex over the raw bytes miscounts real files. Token counts depend on the model's tokenizer and on how the provider renders each page. A file over the page limit, or a prompt over the context window, is still refused by the provider: on a realtime step the row fails with the provider's error, and on a batch step that one request fails inside the batch and is retried realtime, where it fails the same way. If your files are near the page limit, count pages yourself (for example with `pypdf` in a `FunctionStep`) and skip or split those rows before the `LLMStep`.
 
-A response cut off at `max_tokens` fails the row with an error naming the limit rather than being retried: every retry would resend the full request, documents included, and be cut off again. Raise `max_tokens` (above roughly 21,000 also pass `AnthropicClient(timeout=...)`, see [providers](providers.md)).
+On Anthropic, and on OpenAI realtime, a response cut off at `max_tokens` fails the row with an error naming the limit rather than being retried: every retry would resend the full request, documents included, and be cut off again. Raise `max_tokens` (on Anthropic above roughly 21,000, also pass `AnthropicClient(timeout=...)`, see [providers](providers.md)).
 
 Attachment bytes are input tokens: a long PDF is a real cost, and the cached system prefix does not cover them.
 
@@ -108,5 +127,5 @@ Attachment bytes are input tokens: a long PDF is a real cost, and the cached sys
 
 - Text extraction, OCR, or chunking — send the file, or pre-process it yourself in a `FunctionStep`.
 - Images, audio, and video blocks.
-- Remote URLs, the Anthropic Files API, and provider-side document caching.
+- Remote URLs, the providers' Files APIs, and provider-side document caching.
 - Per-attachment token accounting beyond what the provider reports.

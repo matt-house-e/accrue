@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `attachments=` sends PDFs on OpenAI (realtime and batch) and Gemini, as well as Anthropic. A document the model or endpoint can't take fails its row before any call. (#179)
+
 ## [1.8.0] - 2026-11-28
 
 Empty values work: a field with `default: None` can come back empty on every provider, internal fields and enum defaults reach the schema, and the `/accrue` skill is rewritten and installs outside this repo.
