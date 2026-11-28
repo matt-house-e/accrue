@@ -860,7 +860,9 @@ class LLMStep:
                             )
                         raise
 
-                    searched.append(getattr(response, "_searched", None))
+                    # A custom client's response may answer any attribute.
+                    ran = getattr(response, "_searched", None)
+                    searched.append(ran if isinstance(ran, bool) else None)
                     try:
                         result = self.parse_response(response)
                     except (json.JSONDecodeError, ValidationError) as exc:

@@ -148,6 +148,15 @@ async def test_gemini_leaves_replaced_settings_alone(genai_types, key):
 
 
 @pytest.mark.asyncio
+async def test_gemini_empty_response_is_unknown(genai_types):
+    client = _gemini([])
+    client._client.aio.models.generate_content.return_value = NS(
+        text=None, candidates=None, usage_metadata=None
+    )
+    assert (await _complete(client, "gemini-3.8-flash"))._searched is None
+
+
+@pytest.mark.asyncio
 async def test_gemini_old_sdk_is_left_alone(genai_types):
     genai_types.ToolConfig.model_fields = {}
     client = _gemini([])
@@ -370,6 +379,7 @@ OK = '{"x": 1}'
         ([(OK, None)], None),
         ([("not json", True), (OK, False)], True),
         ([("not json", None), (OK, False)], None),
+        ([(OK, MagicMock())], None),
     ],
 )
 async def test_step_metadata(replies, expected):
