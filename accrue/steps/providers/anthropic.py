@@ -32,6 +32,12 @@ class AnthropicClient:
     search too.  The API then returns no inline citations, so the sources are
     taken from the search results instead.
 
+    A long search turn can come back with ``stop_reason: "pause_turn"`` when
+    the API's server-side tool loop hits its per-request iteration limit.  The
+    adapter resumes it, as Anthropic documents: it resends the request with
+    the paused assistant content appended, up to ``max_pause_continuations``
+    times, and sums usage and sources across the requests.
+
     Size limits (bytes, decimal MB as Anthropic states them) — accrue checks
     these before sending, see :mod:`accrue.steps.providers.limits`.  Override
     on an instance for a gateway with tighter caps.
@@ -39,6 +45,8 @@ class AnthropicClient:
     Attributes:
         max_request_bytes: Messages API request cap (32 MB).
         max_batch_bytes: Message Batches API cap per batch (256 MB).
+        max_pause_continuations: Follow-up requests sent to resume a paused
+            search turn before accrue gives up and uses the partial answer.
     """
 
     max_request_bytes: int | None = 32_000_000
@@ -49,6 +57,7 @@ class AnthropicClient:
         api_key: str | None = None,
         http_client: Any | None = None,
         timeout: float | None = None,
+        max_pause_continuations: int = 5,
     ):
         """Configure the Anthropic adapter.
 
@@ -61,7 +70,16 @@ class AnthropicClient:
                 Needed when ``max_tokens`` exceeds roughly 21,000: the SDK
                 refuses a non-streaming request whose estimated duration
                 exceeds 10 minutes unless a non-default ``timeout`` was set.
+            max_pause_continuations: How many times to resume a search turn
+                that came back with ``stop_reason: "pause_turn"`` (default 5,
+                ``0`` disables resuming).  Each continuation is a full request
+                and is billed; its usage is added to the step's.
         """
+        if max_pause_continuations < 0:
+            raise ValueError(
+                f"max_pause_continuations must be 0 or more, got {max_pause_continuations}"
+            )
+        self.max_pause_continuations = max_pause_continuations
         self._api_key = api_key
         self._http_client = http_client
         self._timeout = timeout
@@ -243,57 +261,81 @@ class AnthropicClient:
 
         from anthropic import APIError, APITimeoutError, RateLimitError
 
-        # A second attempt happens only when the API rejected a temperature
-        # accrue chose to send (#190); the retry carries none, so it ends here.
-        while True:
-            try:
-                response = await client.messages.create(**kwargs)
-                break
-            except RateLimitError as exc:
-                raise LLMAPIError(
-                    f"Anthropic rate limit for model '{model}': {exc}",
-                    status_code=429,
-                    is_rate_limit=True,
-                ) from exc
-            except APITimeoutError as exc:
-                raise LLMAPIError(
-                    f"Anthropic timeout for model '{model}': {exc}",
-                    status_code=408,
-                ) from exc
-            except APIError as exc:
-                exc_status = getattr(exc, "status_code", None)
-                if _is_schema_too_complex(exc):
+        async def _send() -> Any:
+            # A second attempt happens only when the API rejected a temperature
+            # accrue chose to send (#190); the retry carries none, so it ends here.
+            while True:
+                try:
+                    return await client.messages.create(**kwargs)
+                except RateLimitError as exc:
                     raise LLMAPIError(
-                        _schema_too_complex_message(model, exc),
-                        status_code=exc_status,
-                        retryable=False,
+                        f"Anthropic rate limit for model '{model}': {exc}",
+                        status_code=429,
+                        is_rate_limit=True,
                     ) from exc
-                # Only claim a temperature problem when we actually sent one.
-                sent_temperature = "temperature" in (kwargs.get("extra_body") or {})
-                if sent_temperature and not user_temperature and _is_temperature_rejection(exc):
-                    # A model or API version the static rules do not know:
-                    # drop the value, remember the model for the rest of the
-                    # run, and retry once without it.
-                    extra_body = dict(kwargs["extra_body"])
-                    dropped = extra_body.pop("temperature")
-                    if extra_body:
-                        kwargs["extra_body"] = extra_body
-                    else:
-                        del kwargs["extra_body"]
-                    self._temperature_rejected.add(model)
-                    self._warn_temperature_dropped(model, dropped)
-                    continue
-                hint = _temperature_hint(model, exc) if sent_temperature else ""
-                # Promote generic 429 to is_rate_limit (covers cases where
-                # RateLimitError is not raised but status_code is 429)
-                raise LLMAPIError(
-                    f"Anthropic API error for model '{model}': {exc}{hint}",
-                    status_code=exc_status,
-                    is_rate_limit=(exc_status == 429),
-                ) from exc
+                except APITimeoutError as exc:
+                    raise LLMAPIError(
+                        f"Anthropic timeout for model '{model}': {exc}",
+                        status_code=408,
+                    ) from exc
+                except APIError as exc:
+                    exc_status = getattr(exc, "status_code", None)
+                    if _is_schema_too_complex(exc):
+                        raise LLMAPIError(
+                            _schema_too_complex_message(model, exc),
+                            status_code=exc_status,
+                            retryable=False,
+                        ) from exc
+                    # Only claim a temperature problem when we actually sent one.
+                    sent_temperature = "temperature" in (kwargs.get("extra_body") or {})
+                    if sent_temperature and not user_temperature and _is_temperature_rejection(exc):
+                        # A model or API version the static rules do not know:
+                        # drop the value, remember the model for the rest of the
+                        # run, and retry once without it.
+                        extra_body = dict(kwargs["extra_body"])
+                        dropped = extra_body.pop("temperature")
+                        if extra_body:
+                            kwargs["extra_body"] = extra_body
+                        else:
+                            del kwargs["extra_body"]
+                        self._temperature_rejected.add(model)
+                        self._warn_temperature_dropped(model, dropped)
+                        continue
+                    hint = _temperature_hint(model, exc) if sent_temperature else ""
+                    # Promote generic 429 to is_rate_limit (covers cases where
+                    # RateLimitError is not raised but status_code is 429)
+                    raise LLMAPIError(
+                        f"Anthropic API error for model '{model}': {exc}{hint}",
+                        status_code=exc_status,
+                        is_rate_limit=(exc_status == 429),
+                    ) from exc
 
-        # Extract text from potentially multi-block response
-        content = _extract_text(response)
+        response = await _send()
+        responses = [response]
+        # pause_turn: the server-side search loop hit its per-request iteration
+        # limit.  Resume it by resending the request with the paused assistant
+        # content appended (every paused response, in order: a continuation
+        # holds only new content).  The tools stay the same, as the API needs.
+        base_messages = kwargs["messages"]
+        paused: list[Any] = []
+        while (
+            getattr(response, "stop_reason", None) == "pause_turn"
+            and len(responses) <= self.max_pause_continuations
+        ):
+            paused.extend(response.content)
+            kwargs["messages"] = [*base_messages, {"role": "assistant", "content": list(paused)}]
+            response = await _send()
+            responses.append(response)
+
+        # Extract text from potentially multi-block response.  Strict output
+        # parses the final response alone: text in a paused response comes
+        # before a search, so it is narration, not the answer.  Free text keeps
+        # all of it, as it does across the blocks of one response.
+        content = (
+            _extract_text(response)
+            if response_format
+            else "".join(_extract_text(r) for r in responses)
+        )
 
         # Output cut off at max_tokens: the JSON is incomplete, and LLMStep's
         # parse retry would resend the identical request (every attachment
@@ -316,34 +358,31 @@ class AnthropicClient:
             )
 
         if stop_reason == "pause_turn":
-            # The server-side search loop paused; accrue does not resume it.
+            # Still paused after every continuation accrue was allowed to send.
+            if response_format and not _is_json(content):
+                raise LLMAPIError(
+                    f"Anthropic search turn for model '{model}' was still paused after "
+                    f"{len(responses) - 1} continuations, with no JSON answer yet. Lower "
+                    f"max_searches, or raise AnthropicClient(max_pause_continuations=...).",
+                    retryable=False,
+                )
             logger.warning(
-                "Anthropic paused a long search turn for model '%s'; the answer may "
-                "be incomplete. Lower max_searches to keep turns short.",
+                "Anthropic search turn for model '%s' was still paused after %d "
+                "continuations; the answer may be incomplete. Lower max_searches or "
+                "raise AnthropicClient(max_pause_continuations=...).",
                 model,
+                len(responses) - 1,
             )
 
         # Extract citations from web_search_result_location blocks.  With
         # strict output there are none, so fall back to the search results.
+        # A resumed turn takes them from every response.
         citations: list[Citation] = []
         if anthropic_tools:
-            citations = _extract_citations(response) or _extract_search_results(response)
+            blocks = [block for r in responses for block in r.content]
+            citations = _extract_citations(blocks) or _extract_search_results(blocks)
 
-        usage = None
-        if response.usage:
-            u = response.usage
-            cache_write = getattr(u, "cache_creation_input_tokens", 0) or 0
-            cache_read = getattr(u, "cache_read_input_tokens", 0) or 0
-            usage = UsageInfo(
-                prompt_tokens=u.input_tokens,
-                completion_tokens=u.output_tokens,
-                cache_write_tokens=cache_write,
-                cache_read_tokens=cache_read,
-                total_tokens=u.input_tokens + u.output_tokens + cache_write + cache_read,
-                model=model,
-            )
-
-        return LLMResponse(content=content, usage=usage, citations=citations)
+        return LLMResponse(content=content, usage=_sum_usage(responses, model), citations=citations)
 
     # -- Batch API ---------------------------------------------------------
 
@@ -834,7 +873,26 @@ def _extract_text(response: Any) -> str:
     return "".join(parts)
 
 
-def _extract_search_results(response: Any) -> list[Citation]:
+def _sum_usage(responses: list[Any], model: str) -> UsageInfo | None:
+    """Token usage summed over *responses*, one per request of a resumed turn."""
+    usages = [r.usage for r in responses if getattr(r, "usage", None)]
+    if not usages:
+        return None
+    prompt = sum(u.input_tokens for u in usages)
+    completion = sum(u.output_tokens for u in usages)
+    cache_write = sum(getattr(u, "cache_creation_input_tokens", 0) or 0 for u in usages)
+    cache_read = sum(getattr(u, "cache_read_input_tokens", 0) or 0 for u in usages)
+    return UsageInfo(
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        cache_write_tokens=cache_write,
+        cache_read_tokens=cache_read,
+        total_tokens=prompt + completion + cache_write + cache_read,
+        model=model,
+    )
+
+
+def _extract_search_results(blocks: list[Any]) -> list[Citation]:
     """Sources from ``web_search_tool_result`` blocks, deduplicated by URL.
 
     Used when a response carries no inline citations, as with strict
@@ -843,7 +901,7 @@ def _extract_search_results(response: Any) -> list[Citation]:
     """
     citations: list[Citation] = []
     seen_urls: set[str] = set()
-    for block in response.content:
+    for block in blocks:
         if getattr(block, "type", None) != "web_search_tool_result":
             continue
         results = getattr(block, "content", None)
@@ -857,11 +915,11 @@ def _extract_search_results(response: Any) -> list[Citation]:
     return citations
 
 
-def _extract_citations(response: Any) -> list[Citation]:
-    """Extract web_search_result_location citations from an Anthropic response."""
+def _extract_citations(blocks: list[Any]) -> list[Citation]:
+    """Extract web_search_result_location citations from response content blocks."""
     citations: list[Citation] = []
     seen_urls: set[str] = set()
-    for block in response.content:
+    for block in blocks:
         if getattr(block, "type", None) != "text":
             continue
         block_citations = getattr(block, "citations", None)

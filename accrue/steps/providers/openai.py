@@ -734,7 +734,7 @@ def _translate_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     OpenAI ``web_search`` tool structure:
 
     - ``allowed_domains`` → ``filters.allowed_domains``
-    - ``blocked_domains`` → *unsupported* (logged warning, dropped)
+    - ``blocked_domains`` → ``filters.blocked_domains``
     - ``user_location``   → ``user_location`` with ``{"type": "approximate", ...}``
     - ``max_searches``    → *unsupported* (logged warning, dropped)
     - ``provider_kwargs`` → merged at top level (e.g. ``search_context_size``)
@@ -753,12 +753,10 @@ def _translate_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if allowed:
             out.setdefault("filters", {})["allowed_domains"] = allowed
 
-        # -- blocked_domains: not supported by OpenAI --------------------
+        # -- blocked_domains → filters.blocked_domains -------------------
         blocked = out.pop("blocked_domains", None)
         if blocked:
-            logger.warning(
-                "OpenAI web_search does not support blocked_domains; this setting will be ignored."
-            )
+            out.setdefault("filters", {})["blocked_domains"] = blocked
 
         # -- user_location → {"type": "approximate", ...} ---------------
         location = out.pop("user_location", None)

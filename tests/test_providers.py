@@ -435,8 +435,8 @@ class TestOpenAIClientResponses:
         }
 
     @pytest.mark.asyncio
-    async def test_unsupported_fields_warn_and_drop(self, caplog):
-        """blocked_domains and max_searches log warnings and are dropped."""
+    async def test_blocked_domains_mapped_max_searches_dropped(self, caplog):
+        """blocked_domains goes under filters; max_searches warns and is dropped."""
         mock_response = SimpleNamespace(
             output_text='{"f": "v"}',
             output=[
@@ -464,6 +464,7 @@ class TestOpenAIClientResponses:
                 tools=[
                     {
                         "type": "web_search",
+                        "allowed_domains": ["sec.gov"],
                         "blocked_domains": ["reddit.com"],
                         "max_searches": 5,
                     }
@@ -472,9 +473,13 @@ class TestOpenAIClientResponses:
 
         call_kwargs = mock_inner.responses.create.call_args.kwargs
         tool = call_kwargs["tools"][0]
+        assert tool["filters"] == {
+            "allowed_domains": ["sec.gov"],
+            "blocked_domains": ["reddit.com"],
+        }
         assert "blocked_domains" not in tool
         assert "max_searches" not in tool
-        assert "blocked_domains" in caplog.text
+        assert "blocked_domains" not in caplog.text
         assert "max_searches" in caplog.text
 
     @pytest.mark.asyncio

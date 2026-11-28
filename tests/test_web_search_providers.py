@@ -255,6 +255,24 @@ class TestAnthropic:
         assert "output_config" not in kwargs  # plain-text search, no schema
 
     @pytest.mark.asyncio
+    async def test_blocked_domains(self, fake_anthropic):
+        reply = _anthropic_reply(SimpleNamespace(type="text", text="x", citations=None))
+        client, inner = _anthropic_client(reply)
+        await web_search("Q", client=client, blocked_domains=["reddit.com"])(_ctx())
+        assert inner.messages.create.call_args.kwargs["tools"][0]["blocked_domains"] == [
+            "reddit.com"
+        ]
+
+    def test_both_domain_lists_rejected(self):
+        with pytest.raises(ValueError, match="not both"):
+            web_search(
+                "Q",
+                client=AnthropicClient(api_key="k"),
+                allowed_domains=["sec.gov"],
+                blocked_domains=["reddit.com"],
+            )
+
+    @pytest.mark.asyncio
     async def test_sources_from_citations(self, fake_anthropic):
         cite = SimpleNamespace(
             type="web_search_result_location", url="https://a.test", title="A", cited_text="x"
@@ -323,6 +341,13 @@ class TestGoogle:
         assert "response_json_schema" not in kwargs["config"]
         assert "Acme news" in out["__web_context"]
         assert out["sources"] == ["https://g.test/1", "https://g.test/2"]
+
+    @pytest.mark.asyncio
+    async def test_blocked_domains_become_exclude_domains(self, fake_google):
+        client, inner = _google_client(_google_reply("x", []))
+        await web_search("Q", client=client, blocked_domains=["reddit.com"])(_ctx())
+        tools = inner.aio.models.generate_content.call_args.kwargs["config"]["tools"]
+        assert tools == [{"google_search": {"google_search": {"exclude_domains": ["reddit.com"]}}}]
 
     @pytest.mark.asyncio
     async def test_unsupported_options_dropped_with_one_warning(self, fake_google, caplog):
@@ -399,6 +424,23 @@ class TestOpenAI:
         ]
         assert kwargs["include"] == ["web_search_call.action.sources"]
         assert "temperature" not in kwargs  # gpt-6-luna is a reasoning model
+
+    @pytest.mark.asyncio
+    async def test_blocked_domains_under_filters(self):
+        client, inner = _openai_client(_openai_reply("x", []))
+        await web_search(
+            "Q", client=client, allowed_domains=["sec.gov"], blocked_domains=["reddit.com"]
+        )(_ctx())
+        tool = inner.responses.create.call_args.kwargs["tools"][0]
+        assert tool["filters"] == {
+            "allowed_domains": ["sec.gov"],
+            "blocked_domains": ["reddit.com"],
+        }
+        assert "blocked_domains" not in tool
+
+    def test_blocked_domains_need_ga_tool_type(self):
+        with pytest.raises(ValueError, match="blocked_domains requires tool_type"):
+            web_search("Q", blocked_domains=["reddit.com"], tool_type="web_search_preview")
 
     @pytest.mark.asyncio
     async def test_preview_tool_type_has_no_include(self):
@@ -502,15 +544,6 @@ class TestIncomplete:
         client, _ = _anthropic_client(reply)
         out = await web_search("Q", client=client)(_ctx())
         assert "Acme was" in out["__web_context"]
-
-    @pytest.mark.asyncio
-    async def test_anthropic_pause_turn_warns(self, fake_anthropic, caplog):
-        reply = _anthropic_reply(SimpleNamespace(type="text", text="So far", citations=None))
-        reply.stop_reason = "pause_turn"
-        client, _ = _anthropic_client(reply)
-        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
-            await web_search("Q", client=client)(_ctx())
-        assert "paused a long search turn" in caplog.text
 
     @pytest.mark.parametrize(
         ("client", "model", "warns"),

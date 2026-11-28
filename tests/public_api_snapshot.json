@@ -546,7 +546,7 @@
       },
       "web_search": {
         "kind": "function",
-        "signature": "(query: str, *, model: str | None = None, search_context_size: str = 'medium', api_key: str | None = None, include_sources: bool = True, user_location: dict[str, str] | None = None, allowed_domains: list[str] | None = None, tool_type: str = 'web_search', client: LLMClient | None = None, max_searches: int | None = None, max_tokens: int = 8192, provider_kwargs: dict[str, Any] | None = None) -> Callable[[StepContext], Awaitable[dict[str, Any]]]"
+        "signature": "(query: str, *, model: str | None = None, search_context_size: str = 'medium', api_key: str | None = None, include_sources: bool = True, user_location: dict[str, str] | None = None, allowed_domains: list[str] | None = None, blocked_domains: list[str] | None = None, tool_type: str = 'web_search', client: LLMClient | None = None, max_searches: int | None = None, max_tokens: int = 8192, provider_kwargs: dict[str, Any] | None = None) -> Callable[[StepContext], Awaitable[dict[str, Any]]]"
       }
     }
   },
@@ -684,7 +684,7 @@
             "signature": "(self, requests: list[BatchRequest], metadata: dict[str, str] | None = None) -> str"
           }
         },
-        "signature": "(api_key: str | None = None, http_client: Any | None = None, timeout: float | None = None)"
+        "signature": "(api_key: str | None = None, http_client: Any | None = None, timeout: float | None = None, max_pause_continuations: int = 5)"
       },
       "GoogleClient": {
         "kind": "class",

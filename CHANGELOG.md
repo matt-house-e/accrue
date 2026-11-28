@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `web_search()` runs on Anthropic, OpenAI or Google, picked from the model name, with new `max_searches`, `max_tokens` and `provider_kwargs` parameters. (#201)
+- A paused Anthropic search turn (`pause_turn`) is resumed, up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed. (#213)
+- OpenAI web search takes `blocked_domains`, and `web_search()` has a `blocked_domains` parameter. (#213)
 
 ### Changed
 - `web_search()` defaults to `gpt-6-luna`. (#201)
