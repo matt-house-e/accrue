@@ -1,0 +1,32 @@
+===== system =====
+CUSTOM PROMPT
+
+<field_specifications>
+<field name="a">
+  <prompt>p</prompt>
+  <type>Number</type>
+  <format>0.0</format>
+  <example>1.0</example>
+  <bad_example>one</bad_example>
+  <default>0</default>
+</field>
+<field name="b">
+  <prompt>p</prompt>
+  <enum>x, y</enum>
+  <default>null</default>
+</field>
+</field_specifications>
+
+===== user =====
+<row_data>
+{"x": 1}
+</row_data>
+
+<prior_results>
+{"y": 2}
+</prior_results>
+
+Analyze the provided data and return the requested fields as JSON.
+
+# Reminder
+Return ONLY the JSON object with keys: a, b. No additional text.

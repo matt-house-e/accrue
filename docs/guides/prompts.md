@@ -155,7 +155,7 @@ What still applies:
 
 - The strict JSON schema built from your field specs (on OpenAI, Anthropic and Gemini), so types and enums are still enforced.
 - `default` handling and validation after the call.
-- Caching. A custom prompt is part of the cache key, so editing it re-runs the step.
+- Caching. A custom prompt is part of the cache key, so editing it re-runs the step. An accrue release that changes the generated prompt does not.
 
 `system_prompt_header` and `outside_knowledge` are ignored when `system_prompt` is set. Keep the prompt the same for every row, or provider prompt caching stops working.
 
