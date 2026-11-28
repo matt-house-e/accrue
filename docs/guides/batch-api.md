@@ -111,7 +111,7 @@ from accrue import Pipeline, LLMStep
 pipeline = Pipeline([
     LLMStep("analyze",
         fields={"market_size": "Estimate TAM"},
-        model="claude-sonnet-4-20250514",
+        model="claude-sonnet-5-5",
         batch=True,
     ),
 ])

@@ -284,6 +284,66 @@ class TestAnthropicBatchTemperature:
 
         assert "rejects an explicit temperature" not in str(exc_info.value)
 
+    @pytest.mark.asyncio
+    async def test_new_api_version_omits_temperature_for_every_model(self):
+        """#190: batches created on 2026-10-21 reject temperature in any request."""
+        from accrue.steps.providers.anthropic import AnthropicClient
+
+        client = AnthropicClient(api_key="test")
+        client._client = self._mock_inner()
+        client._client.default_headers = {"anthropic-version": "2026-10-21"}
+        await client.submit_batch([_make_batch_request(0, model="claude-haiku-4-5")])
+
+        params = client._client.messages.batches.create.call_args.kwargs["requests"][0]["params"]
+        assert "temperature" not in params
+
+    @pytest.mark.asyncio
+    async def test_extra_headers_pin_applies_to_the_whole_batch(self):
+        """The documented 2023-06-01 pin works on the batch path too."""
+        from accrue.steps.providers.anthropic import AnthropicClient
+
+        client = AnthropicClient(api_key="test")
+        client._client = self._mock_inner()
+        client._client.default_headers = {"anthropic-version": "2026-10-21"}
+        req = _make_batch_request(0, model="claude-haiku-4-5")
+        req.provider_kwargs = {
+            "extra_headers": {"anthropic-version": "2023-06-01"},
+            "extra_body": {"top_k": 5},
+        }
+        await client.submit_batch([req])
+
+        create_kwargs = client._client.messages.batches.create.call_args.kwargs
+        params = create_kwargs["requests"][0]["params"]
+        assert create_kwargs["extra_headers"] == {"anthropic-version": "2023-06-01"}
+        assert params["temperature"] == 0.2
+        assert params["top_k"] == 5
+        assert "extra_headers" not in params and "extra_body" not in params
+
+    @pytest.mark.asyncio
+    async def test_mismatched_extra_headers_in_one_batch_raise(self):
+        from accrue.steps.providers.anthropic import AnthropicClient
+
+        a, b = _make_batch_request(0), _make_batch_request(1)
+        a.provider_kwargs = {"extra_headers": {"anthropic-version": "2023-06-01"}}
+        client = AnthropicClient(api_key="test")
+        client._client = self._mock_inner()
+
+        with pytest.raises(ValueError, match="extra_headers"):
+            await client.submit_batch([a, b])
+
+    @pytest.mark.asyncio
+    async def test_output_config_effort_keeps_the_schema(self):
+        """#188: provider_kwargs output_config merges with accrue's format."""
+        req = _make_batch_request(0)
+        req.provider_kwargs = {"output_config": {"effort": "low"}}
+
+        _, params = await self._submit([req])
+
+        assert params[0]["output_config"] == {
+            "format": {"type": "json_schema", "schema": {"type": "object"}},
+            "effort": "low",
+        }
+
 
 # -- poll_batch --------------------------------------------------------------
 

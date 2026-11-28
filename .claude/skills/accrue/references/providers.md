@@ -9,7 +9,7 @@
 | `gpt-4.1-nano` | OpenAI | $0.10 / $0.40 | 1M | Simple classification, tagging |
 | `gpt-4.1-mini` | OpenAI | $0.40 / $1.60 | 1M | **Default for most enrichment** |
 | `gpt-4.1` | OpenAI | $2.00 / $8.00 | 1M | Complex inference, high-quality extraction |
-| `claude-haiku-4-5` | Anthropic | $1.00 / $5.00 | 200K | High-volume structured extraction |
+| `claude-haiku-5-5` | Anthropic | $0.10 / $0.50 | 1M | High-volume structured extraction |
 | `claude-sonnet-4-6` | Anthropic | $3.00 / $15.00 | 1M | Quality + reasoning, adaptive thinking |
 | `claude-opus-4-6` | Anthropic | $5.00 / $25.00 | 1M | Maximum quality, complex analysis |
 | `gemini-2.5-flash` | Google | $0.30 / $2.50 | 1M | Google Search grounding (note: output price includes thinking tokens) |
@@ -22,7 +22,7 @@
 3. **Needs reasoning or nuance?** → `gpt-4.1` or `claude-sonnet-4-6`
 4. **Needs latest real-time data?** → Any model + `grounding=True`
 5. **High-volume (>10K rows), cost-sensitive?** → `gpt-4.1-nano` or `gemini-2.5-flash`
-6. **Anthropic preferred?** → `claude-haiku-4-5` (volume) or `claude-sonnet-4-6` (quality)
+6. **Anthropic preferred?** → `claude-haiku-5-5` (volume) or `claude-sonnet-4-6` (quality)
 
 ## Provider Setup
 
@@ -210,7 +210,7 @@ LLMStep("enrich", fields={...}, batch=True)
 | gpt-4.1-nano | ~$0.10 | ~$0.05 |
 | gpt-4.1-mini | ~$0.50 | ~$0.25 |
 | gpt-4.1 | ~$2.60 | ~$1.30 |
-| claude-haiku-4-5 | ~$1.50 | ~$0.75 |
+| claude-haiku-5-5 | ~$0.15 | ~$0.08 |
 | claude-sonnet-4-6 | ~$4.50 | ~$2.25 |
 
 Multiply by number of steps. Gate patterns reduce cost proportionally to the pass-through rate.

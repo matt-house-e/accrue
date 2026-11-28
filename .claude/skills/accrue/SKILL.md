@@ -207,7 +207,7 @@ Summarize key findings briefly before proceeding. If a doc fetch fails, fall bac
 | Default / most enrichment | `gpt-4.1-mini` | Best cost/quality for structured extraction |
 | Simple classification | `gpt-4.1-nano` | Cheapest, but unreliable for nuanced tasks |
 | Complex inference | `gpt-4.1` or `claude-sonnet-4-6` | Better reasoning, higher quality |
-| High-volume Anthropic | `claude-haiku-4-5` | Fast, cheap, good at structured output |
+| High-volume Anthropic | `claude-haiku-5-5` | Fast, cheap, good at structured output |
 | Needs latest data | Any model + `grounding=True` | Web search for time-sensitive info |
 
 ### Prompt Crafting

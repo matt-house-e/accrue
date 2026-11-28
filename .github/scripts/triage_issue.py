@@ -57,7 +57,7 @@ def main() -> int:
         [
             LLMStep(
                 "triage",
-                model="claude-haiku-4-5-20251001",
+                model="claude-haiku-5-5",
                 fields={
                     "kind": {
                         "prompt": (

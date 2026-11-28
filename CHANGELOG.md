@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Development status is now `4 - Beta`** in the package classifiers, from `5 - Production/Stable`.
 
 ### Fixed
+- **Every call to a Claude 4.x model on a fresh install failed with `temperature: Extra inputs are not permitted`.** The `anthropic` SDK sends API version `2026-10-21` from 2.0.0, which rejects `temperature` on every model; accrue now omits it on that version, and retries once without it if a call is still rejected. See `docs/guides/providers.md` to keep a temperature. (#190)
+- **`provider_kwargs={"output_config": {...}}` no longer drops the structured-output schema** on Anthropic: it is merged with accrue's `output_config.format`, so `{"effort": "low"}` keeps strict JSON. (#188)
+- **`Pipeline.clear_cache()` with no `cache_dir` clears the default cache** (`~/.cache/accrue`), not the old `.accrue` directory. (#189)
 - **Run-log prompt sidecar on Windows.** The sidecar and the main run log were opened in text mode with newline translation, so on Windows every `\n` was written as `\r\n` while `prompt_ref` offsets counted one byte per line. Every `prompt_ref` after the first then pointed at the wrong bytes and `read_prompt_ref` failed with a `JSONDecodeError`. Both files are now written LF-only on every platform. (#137)
 - **`overwrite_fields=False` is honoured for `list[dict]` input.** The default config preserves existing values, but only the DataFrame path checked it. With `list[dict]` input, every produced field was written over the row, including the `None` from a failed or skipped cell. Both containers now share one merge rule, applied to normal runs, cache hits, checkpoint resume and `retry_failed()`. (#148)
   - An existing value wins unless it is `None`, NaN, `pd.NA`, `NaT` or `""`.

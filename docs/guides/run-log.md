@@ -296,4 +296,4 @@ An LLM row looks like:
 
 ## Where logs live
 
-`run_log=True` writes to `.accrue/runs/` relative to the process CWD — alongside accrue's SQLite cache default (`.accrue/`). One file per run, named by `run_id`. Accrue never rotates or deletes run logs; clean the directory yourself if it grows.
+`run_log=True` writes to `.accrue/runs/` relative to the process CWD — separate from accrue's SQLite cache, which defaults to `~/.cache/accrue/`. One file per run, named by `run_id`. Accrue never rotates or deletes run logs; clean the directory yourself if it grows.

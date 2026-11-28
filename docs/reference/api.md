@@ -112,11 +112,11 @@ Returns a reusable `Enricher` instance bound to this pipeline and config. Use wh
 ```python
 pipeline.clear_cache(
     step: str | None = None,
-    cache_dir: str = ".accrue",
+    cache_dir: str | None = None,
 ) -> int
 ```
 
-Delete cached results from the SQLite cache. Pass `step` to scope deletion to a single step, or `None` to delete all entries. Returns the number of entries deleted.
+Delete cached results from the SQLite cache. `cache_dir=None` means the `EnrichmentConfig` default (`$XDG_CACHE_HOME/accrue`, else `~/.cache/accrue`); pass the same `cache_dir` your config uses if you changed it. Pass `step` to scope deletion to a single step, or `None` to delete all entries. Returns the number of entries deleted.
 
 ### `pipeline.step_names`
 
@@ -410,7 +410,7 @@ class EnrichmentConfig:
     # Caching
     enable_caching: bool = True
     cache_ttl: int = 3600
-    cache_dir: str = ".accrue"
+    cache_dir: str = "~/.cache/accrue"  # $XDG_CACHE_HOME/accrue if set
 
     # Batch API
     batch_poll_interval: float = 60.0
@@ -436,7 +436,7 @@ class EnrichmentConfig:
 | `checkpoint_interval` | `0` | Save partial step progress every N rows. `0` disables. |
 | `enable_caching` | `True` | Enable input-hash SQLite cache to skip redundant API calls. Set `False` for one-off runs or when you need a guaranteed-fresh result. |
 | `cache_ttl` | `3600` | Cache time-to-live in seconds. |
-| `cache_dir` | `".accrue"` | Directory for `cache.db`. |
+| `cache_dir` | `~/.cache/accrue` | Directory for `cache.db`. `$XDG_CACHE_HOME/accrue` when that variable is set. |
 | `batch_poll_interval` | `60.0` | Seconds between batch job status checks. |
 | `batch_timeout` | `86400.0` | Maximum seconds to wait for a batch job (default: 24 hours). |
 | `batch_max_requests` | `50000` | Maximum requests per batch submission. Larger sets are auto-chunked. |
