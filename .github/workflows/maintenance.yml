@@ -33,15 +33,30 @@ jobs:
       pull-requests: read
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      # Runs on Matt's Max plan (Claude Code isn't covered by API credit). No token:
+      # warn and skip; never fall back to ANTHROPIC_API_KEY.
+      - id: auth
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::CLAUDE_CODE_OAUTH_TOKEN is not set, so this job is skipped. Create it with 'claude setup-token' (see AGENTS.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.auth.outputs.ok == 'true'
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - uses: anthropics/claude-code-action@v1
+      - if: steps.auth.outputs.ok == 'true'
+        uses: anthropics/claude-code-action@v1
         # A turn-cap overrun after the work is done should not mark the run red.
         continue-on-error: true
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             REPO: ${{ github.repository }}
 
@@ -98,7 +113,21 @@ jobs:
       pull-requests: write
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      # Runs on Matt's Max plan (Claude Code isn't covered by API credit). No token:
+      # warn and skip; never fall back to ANTHROPIC_API_KEY.
+      - id: auth
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::CLAUDE_CODE_OAUTH_TOKEN is not set, so this job is skipped. Create it with 'claude setup-token' (see AGENTS.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.auth.outputs.ok == 'true'
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
           # Don't leave the workflow's GITHUB_TOKEN in git config: pushes made
@@ -107,10 +136,11 @@ jobs:
           # is used instead.
           persist-credentials: false
 
-      - uses: anthropics/claude-code-action@v1
+      - if: steps.auth.outputs.ok == 'true'
+        uses: anthropics/claude-code-action@v1
         continue-on-error: true
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             REPO: ${{ github.repository }}
             TODAY: run `date -u +%F` and use that date.
