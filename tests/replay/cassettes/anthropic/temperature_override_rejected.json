@@ -1,0 +1,158 @@
+{
+  "meta": {
+    "schema": 1,
+    "scenario": "anthropic/temperature_override_rejected",
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "recorded": "2026-11-28",
+    "api_version": "2023-06-01",
+    "sdk": {
+      "anthropic": "2.14.0"
+    },
+    "accrue_commit": "c51fd82c6d1d",
+    "tokens": 0
+  },
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json"
+        },
+        "json": {
+          "max_tokens": 300,
+          "messages": [
+            {
+              "role": "user",
+              "content": {
+                "$text": [
+                  "<row_data>",
+                  "{\"company\": \"Northwind Example Ltd\", \"about\": \"Installs solar panels on warehouses.\"}",
+                  "</row_data>",
+                  "",
+                  "Analyze the provided data and return the requested fields as JSON.",
+                  "",
+                  "# Reminder",
+                  "Return ONLY the JSON object with keys: summary, sector, customers. No additional text."
+                ]
+              }
+            }
+          ],
+          "model": "claude-haiku-5-5",
+          "output_config": {
+            "format": {
+              "type": "json_schema",
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "summary": {
+                    "description": "What the company does, in at most eight words",
+                    "title": "Summary",
+                    "type": "string"
+                  },
+                  "sector": {
+                    "description": "The company's sector",
+                    "enum": [
+                      "Energy",
+                      "Food",
+                      "Transport",
+                      "Other"
+                    ],
+                    "title": "Sector",
+                    "type": "string"
+                  },
+                  "customers": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Number of customers, if stated",
+                    "title": "Customers"
+                  }
+                },
+                "required": [
+                  "summary",
+                  "sector",
+                  "customers"
+                ],
+                "title": "EnrichmentResponse",
+                "type": "object"
+              }
+            }
+          },
+          "system": [
+            {
+              "type": "text",
+              "text": {
+                "$text": [
+                  "# Role",
+                  "You are a structured data enrichment engine. Given one input row, a set of field specifications, and optional context from prior processing steps, produce a JSON object with exactly the requested fields as keys.",
+                  "",
+                  "# Field Specification Keys",
+                  "Each field below is described using these keys:",
+                  "- **prompt**: the extraction instruction for this field",
+                  "- **type**: expected output data type (String, Number, Boolean, Date, List[String], JSON)",
+                  "- **enum**: constrained value list — the output MUST be one of these options exactly",
+                  "- **default**: the value to return when the answer cannot be determined",
+                  "",
+                  "# Output Rules",
+                  "- Return ONLY a single valid JSON object. No prose, no code fences, no explanations.",
+                  "- Top-level keys MUST be exactly: summary, sector, customers",
+                  "- Keep outputs concise and information-dense.",
+                  "- For enum fields, the value MUST match one of the listed options exactly. Do not paraphrase or combine options.",
+                  "- Work from what you are given first: the row data, prior results, and any attached documents or search results. For anything they do not contain, you may use what you reliably know about the subject. Do not estimate, and do not infer a value from what is typical.",
+                  "- A missing value is better than a guess, which nobody can tell from a fact.",
+                  "- If you cannot determine a value, return the field's default.",
+                  "- A default of null means: return JSON null for that field.",
+                  "",
+                  "<field_specifications>",
+                  "<field name=\"summary\">",
+                  "  <prompt>What the company does, in at most eight words</prompt>",
+                  "</field>",
+                  "<field name=\"sector\">",
+                  "  <prompt>The company's sector</prompt>",
+                  "  <enum>Energy, Food, Transport, Other</enum>",
+                  "  <default>Other</default>",
+                  "</field>",
+                  "<field name=\"customers\">",
+                  "  <prompt>Number of customers, if stated</prompt>",
+                  "  <type>Number</type>",
+                  "  <default>null</default>",
+                  "</field>",
+                  "</field_specifications>"
+                ]
+              },
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "thinking": {
+            "type": "disabled"
+          },
+          "temperature": 0.3
+        }
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "`temperature` is deprecated for this model."
+          },
+          "request_id": "req_REPLAY0001"
+        }
+      }
+    }
+  ]
+}

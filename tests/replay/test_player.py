@@ -28,6 +28,7 @@ from ._cassette import (
     http_modules,
     normalise_body,
     normalise_request,
+    wording_diff,
 )
 from .conftest import pinned_version, replaying, skip_reason, strict
 
@@ -164,7 +165,28 @@ class TestProse:
         assert send(player, http, self.WORDING) == "one"
         player.finish()
         assert len(player.prose_drift) == 1
-        assert "anthropic/demo [0] ~ $.system[0].text" in player.prose_drift[0]
+        assert player.prose_drift[0].split("\n") == [
+            "anthropic/demo [0] $.system[0].text",
+            "  - # Role",
+            "  - Be brief.",
+            "  + Other words.",
+        ]
+
+    def test_white_space_drift_is_visible(self):
+        assert wording_diff("a b", "a  b") == ["only white space differs:", "- 'a b'", "+ 'a  b'"]
+
+    def test_drift_shows_only_the_lines_that_changed(self, http):
+        prompt = "\n".join(f"Rule {n} of a long prompt, the same in both." for n in range(60))
+        bodies = [
+            edited(system=[{"type": "text", "text": text}])
+            for text in (prompt, prompt.replace("Rule 40 of", "Rule forty of"))
+        ]
+        player = Player(tape(interaction(bodies[0])))
+        send(player, http, bodies[1])
+        assert player.prose_drift[0].split("\n")[1:] == [
+            "  - Rule 40 of a long prompt, the same in both.",
+            "  + Rule forty of a long prompt, the same in both.",
+        ]
 
     def test_one_constant_makes_wording_strict(self, http, monkeypatch):
         monkeypatch.setattr(_cassette, "PROSE_MATCHING", "strict")
@@ -174,9 +196,12 @@ class TestProse:
 
     def test_long_wording_still_counts_as_prose(self, http):
         player = Player(tape(interaction()))
-        long = edited(system=[{"type": "text", "text": "x" * 5000}])
+        long = edited(system=[{"type": "text", "text": "x" * 7000}])
         assert send(player, http, long) == "one"
-        assert "$blob" in player.prose_drift[0]
+        assert (
+            "content differs (too long to store): 16 bytes in the cassette, 7000 sent"
+            in (player.prose_drift[0])
+        )
 
     def test_a_shape_change_beside_wording_shows_only_the_shape(self, http):
         player = Player(tape(interaction()))
@@ -251,7 +276,7 @@ class TestOrder:
 class TestFormat:
     def test_round_trip(self, tmp_path):
         saved = tape(
-            interaction(edited(system=[{"type": "text", "text": "x" * 3000}])), interaction()
+            interaction(edited(system=[{"type": "text", "text": "x" * 7000}])), interaction()
         )
         saved.interactions[0].synthetic = True
         path = tmp_path / "anthropic" / "demo.json"
