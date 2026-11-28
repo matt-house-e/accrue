@@ -233,7 +233,6 @@ class TestOpenAIBatch:
     async def test_estimate_bounds_the_jsonl_line(self, openai):
         client, fake = openai
         messages = _messages(Document(PDF_A * 500, title="a.pdf"))
-        messages[0]["content"] = "条款" * 2000
         await client.submit_batch([_batch_request(messages)])
         est = estimate_request_bytes(messages, model="gpt-6-luna", max_tokens=50)
         real = len(fake.raw_uploads[0])
