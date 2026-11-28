@@ -1,0 +1,407 @@
+{
+  "meta": {
+    "schema": 1,
+    "scenario": "anthropic/caching",
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "recorded": "2026-11-28",
+    "api_version": "2026-10-21",
+    "sdk": {
+      "anthropic": "2.14.0"
+    },
+    "accrue_commit": "5998ac1e8ade",
+    "tokens": 11490
+  },
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "anthropic-version": "2026-10-21",
+          "content-type": "application/json"
+        },
+        "json": {
+          "max_tokens": 300,
+          "messages": [
+            {
+              "role": "user",
+              "content": {
+                "$text": [
+                  "<row_data>",
+                  "{\"company\": \"Northwind Example Ltd\", \"about\": \"Installs solar panels on warehouses.\"}",
+                  "</row_data>",
+                  "",
+                  "Analyze the provided data and return the requested fields as JSON.",
+                  "",
+                  "# Reminder",
+                  "Return ONLY the JSON object with keys: summary, sector, customers. No additional text."
+                ]
+              }
+            }
+          ],
+          "model": "claude-haiku-5-5",
+          "output_config": {
+            "format": {
+              "type": "json_schema",
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "summary": {
+                    "description": "What the company does, in at most eight words",
+                    "title": "Summary",
+                    "type": "string"
+                  },
+                  "sector": {
+                    "description": "The company's sector",
+                    "enum": [
+                      "Energy",
+                      "Food",
+                      "Transport",
+                      "Other"
+                    ],
+                    "title": "Sector",
+                    "type": "string"
+                  },
+                  "customers": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Number of customers, if stated",
+                    "title": "Customers"
+                  }
+                },
+                "required": [
+                  "summary",
+                  "sector",
+                  "customers"
+                ],
+                "title": "EnrichmentResponse",
+                "type": "object"
+              }
+            }
+          },
+          "system": [
+            {
+              "type": "text",
+              "text": {
+                "$blob": "sha256:909bfd051decfef3939632c3f9aacedd06bea32a9e32abc829c9799e80173e6a",
+                "bytes": 11643
+              },
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "thinking": {
+            "type": "disabled"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_REPLAY0001",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"summary\": \"Installs solar panels on warehouses\", \"sector\": \"Energy\", \"customers\": null}"
+            }
+          ],
+          "container": null,
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 109,
+            "cache_creation_input_tokens": 3684,
+            "cache_read_input_tokens": 0,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 3684,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "output_tokens": 35,
+            "output_tokens_details": {
+              "thinking_tokens": 0
+            },
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "diagnostics": null
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "anthropic-version": "2026-10-21",
+          "content-type": "application/json"
+        },
+        "json": {
+          "max_tokens": 300,
+          "messages": [
+            {
+              "role": "user",
+              "content": {
+                "$text": [
+                  "<row_data>",
+                  "{\"company\": \"Harbour Sample Foods\", \"about\": \"Makes frozen fish pies for schools.\"}",
+                  "</row_data>",
+                  "",
+                  "Analyze the provided data and return the requested fields as JSON.",
+                  "",
+                  "# Reminder",
+                  "Return ONLY the JSON object with keys: summary, sector, customers. No additional text."
+                ]
+              }
+            }
+          ],
+          "model": "claude-haiku-5-5",
+          "output_config": {
+            "format": {
+              "type": "json_schema",
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "summary": {
+                    "description": "What the company does, in at most eight words",
+                    "title": "Summary",
+                    "type": "string"
+                  },
+                  "sector": {
+                    "description": "The company's sector",
+                    "enum": [
+                      "Energy",
+                      "Food",
+                      "Transport",
+                      "Other"
+                    ],
+                    "title": "Sector",
+                    "type": "string"
+                  },
+                  "customers": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Number of customers, if stated",
+                    "title": "Customers"
+                  }
+                },
+                "required": [
+                  "summary",
+                  "sector",
+                  "customers"
+                ],
+                "title": "EnrichmentResponse",
+                "type": "object"
+              }
+            }
+          },
+          "system": [
+            {
+              "type": "text",
+              "text": {
+                "$blob": "sha256:909bfd051decfef3939632c3f9aacedd06bea32a9e32abc829c9799e80173e6a",
+                "bytes": 11643
+              },
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "thinking": {
+            "type": "disabled"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_REPLAY0002",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"summary\": \"Frozen fish pie manufacturing for schools\", \"sector\": \"Food\", \"customers\": null}"
+            }
+          ],
+          "container": null,
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 110,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 3684,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "output_tokens": 38,
+            "output_tokens_details": {
+              "thinking_tokens": 0
+            },
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "diagnostics": null
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "anthropic-version": "2026-10-21",
+          "content-type": "application/json"
+        },
+        "json": {
+          "max_tokens": 300,
+          "messages": [
+            {
+              "role": "user",
+              "content": {
+                "$text": [
+                  "<row_data>",
+                  "{\"company\": \"Placeholder Rail Co\", \"about\": \"Repairs signalling on branch lines.\"}",
+                  "</row_data>",
+                  "",
+                  "Analyze the provided data and return the requested fields as JSON.",
+                  "",
+                  "# Reminder",
+                  "Return ONLY the JSON object with keys: summary, sector, customers. No additional text."
+                ]
+              }
+            }
+          ],
+          "model": "claude-haiku-5-5",
+          "output_config": {
+            "format": {
+              "type": "json_schema",
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "summary": {
+                    "description": "What the company does, in at most eight words",
+                    "title": "Summary",
+                    "type": "string"
+                  },
+                  "sector": {
+                    "description": "The company's sector",
+                    "enum": [
+                      "Energy",
+                      "Food",
+                      "Transport",
+                      "Other"
+                    ],
+                    "title": "Sector",
+                    "type": "string"
+                  },
+                  "customers": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Number of customers, if stated",
+                    "title": "Customers"
+                  }
+                },
+                "required": [
+                  "summary",
+                  "sector",
+                  "customers"
+                ],
+                "title": "EnrichmentResponse",
+                "type": "object"
+              }
+            }
+          },
+          "system": [
+            {
+              "type": "text",
+              "text": {
+                "$blob": "sha256:909bfd051decfef3939632c3f9aacedd06bea32a9e32abc829c9799e80173e6a",
+                "bytes": 11643
+              },
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "thinking": {
+            "type": "disabled"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "model": "claude-haiku-5-5",
+          "id": "msg_REPLAY0003",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"summary\": \"Repairs signalling on branch rail lines\", \"sector\": \"Transport\", \"customers\": null}"
+            }
+          ],
+          "container": null,
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "stop_details": null,
+          "usage": {
+            "input_tokens": 109,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 3684,
+            "cache_creation": {
+              "ephemeral_5m_input_tokens": 0,
+              "ephemeral_1h_input_tokens": 0
+            },
+            "output_tokens": 37,
+            "output_tokens_details": {
+              "thinking_tokens": 0
+            },
+            "service_tier": "standard",
+            "inference_geo": "global",
+            "speed": "standard"
+          },
+          "diagnostics": null
+        }
+      }
+    }
+  ]
+}
