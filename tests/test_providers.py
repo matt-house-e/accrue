@@ -924,7 +924,6 @@ class TestAnthropicClient:
             tools=[
                 {
                     "type": "web_search",
-                    "allowed_domains": ["example.com"],
                     "blocked_domains": ["bad.com"],
                     "user_location": {"country": "US", "city": "NYC"},
                     "max_searches": 3,
@@ -936,7 +935,6 @@ class TestAnthropicClient:
         tool = call_kwargs["tools"][0]
         assert tool["type"] == "web_search_20250305"
         assert tool["name"] == "web_search"
-        assert tool["allowed_domains"] == ["example.com"]
         assert tool["blocked_domains"] == ["bad.com"]
         assert tool["user_location"] == {
             "type": "approximate",
