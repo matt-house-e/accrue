@@ -260,15 +260,8 @@ class AnthropicClient:
         # (``top_p`` since anthropic 1.0) works there.  Send it in the body here too,
         # or the batch row's realtime fallback is a TypeError.
         for name in _unnamed_params(client.messages.create, provider_kwargs):
-            extra_body = dict(kwargs.pop("extra_body", None) or {})
-            value = kwargs.pop(name)
-            if name in extra_body and extra_body[name] != value:
-                raise LLMAPIError(
-                    f"provider_kwargs sets '{name}' to different values at the top level "
-                    f"and in 'extra_body'. Keep one.",
-                    retryable=False,
-                )
-            kwargs["extra_body"] = {**extra_body, name: value}
+            _refuse_conflict(provider_kwargs, name)
+            kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}), name: kwargs.pop(name)}
         # Warn only when no temperature reaches the API at all (issue #109).
         if "temperature" not in (kwargs.get("extra_body") or {}):
             self._warn_temperature_dropped(model, temperature)
@@ -484,6 +477,8 @@ class AnthropicClient:
 
             # Forward provider_kwargs (e.g. thinking, effort); output_config
             # is deep-merged so the schema survives (#188).
+            for name in _unnamed_params(client.messages.create, req.provider_kwargs):
+                _refuse_conflict(req.provider_kwargs, name)
             request_kwargs = dict(req.provider_kwargs or {})
             request_kwargs.pop("extra_headers", None)
             extra_body = request_kwargs.pop("extra_body", None)
@@ -735,6 +730,18 @@ def _unnamed_params(create: Any, provider_kwargs: dict[str, Any] | None) -> list
         return []
     names = {p.name for p in params}
     return [k for k in provider_kwargs if k not in names and k != "temperature"]
+
+
+def _refuse_conflict(provider_kwargs: dict[str, Any] | None, name: str) -> None:
+    """Raise if *name* has one value at the top level and another in ``extra_body``."""
+    kwargs = provider_kwargs or {}
+    extra_body = kwargs.get("extra_body")
+    if isinstance(extra_body, dict) and extra_body.get(name, kwargs[name]) != kwargs[name]:
+        raise LLMAPIError(
+            f"provider_kwargs sets '{name}' to different values at the top level "
+            f"and in 'extra_body'. Keep one.",
+            retryable=False,
+        )
 
 
 def _merge_provider_kwargs(params: dict[str, Any], provider_kwargs: dict[str, Any] | None) -> None:

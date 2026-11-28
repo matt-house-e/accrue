@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from accrue import EnrichmentConfig, LLMStep, Pipeline, merge_runs
-from accrue.core.exceptions import PipelineError
 from accrue.steps.providers.base import BatchRequest, LLMAPIError
 from accrue.steps.providers.openai import OpenAIClient, _to_chat_kwargs, _to_responses_kwargs
 
@@ -282,6 +281,18 @@ class TestCost:
         assert _tokens(usage) == _expected(api, batch=2, realtime=1)
         assert usage.rows_processed == 2
 
+    @pytest.mark.parametrize("realtime", [GOOD, CUT_OFF], ids=["recovers", "fails"])
+    @pytest.mark.parametrize("caching", [False, True])
+    def test_plan_divides_by_the_rows_that_were_billed(self, provider, realtime, caching, tmp_path):
+        api = provider([CUT_OFF, GOOD], realtime=realtime)
+        step = LLMStep(
+            "s", fields={"f": "p"}, model=api.model, client=api.client(), batch=True, max_retries=0
+        )
+        config = _config(tmp_path, enable_caching=caching)
+        plan = Pipeline([step]).plan(ROWS * 50, sample_size=2, config=config)
+        sample, full = plan.sample_cost.steps["s"], plan.estimated_cost.steps["s"]
+        assert _tokens(full) == {k: 50 * v for k, v in _tokens(sample).items()}
+
     def test_run_log_and_merge_runs(self, provider, tmp_path):
         api = provider([CUT_OFF, GOOD])
         log = tmp_path / "run.jsonl"
@@ -377,6 +388,11 @@ class TestOpenAISpellings:
             "store": False,
         }
 
+    @pytest.mark.parametrize("empty", [None, {}])
+    def test_empty_parents_are_left_out_of_batch(self, empty):
+        kw = {"reasoning": empty, "text": empty, "reasoning_effort": "low"}
+        assert _to_chat_kwargs(kw, "gpt-6-luna") == {"reasoning_effort": "low"}
+
     def test_provider_kwargs_are_not_mutated(self):
         kw = {"reasoning": {"effort": "low"}, "text": {"verbosity": "low"}, "max_tokens": 5}
         before = json.dumps(kw)
@@ -465,13 +481,15 @@ class TestAnthropicBodyFields:
             assert (body["top_p"], body["x"]) == (0.5, 1)
             assert "extra_body" not in body
 
-    def test_conflicting_values_are_refused(self):
-        api = FakeAnthropic([Exception])
+    @pytest.mark.asyncio
+    async def test_conflicting_values_are_refused_before_sending(self):
+        api = FakeAnthropic([])
+        client = api.client()
         kw = {"top_p": 0.5, "extra_body": {"top_p": 0.9}}
-        step = LLMStep("s", fields={"f": "p"}, model=api.model, client=api.client())
-        step.provider_kwargs = kw
-        with pytest.raises((LLMAPIError, PipelineError), match="different values"):
-            Pipeline([step]).run(
-                ROWS[:1], config=EnrichmentConfig(enable_progress_bar=False, on_error="raise")
-            )
-        assert api.realtime_bodies == []
+        messages = [{"role": "user", "content": "hi"}]
+        with pytest.raises(LLMAPIError, match="different values"):
+            await client.complete(messages, api.model, 0.2, 10, provider_kwargs=kw)
+        request = BatchRequest("row-0", messages, api.model, 0.2, 10, provider_kwargs=kw)
+        with pytest.raises(LLMAPIError, match="different values"):
+            await client.submit_batch([request])
+        assert api.batch_bodies == api.realtime_bodies == []

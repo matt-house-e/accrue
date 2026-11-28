@@ -2458,6 +2458,7 @@ class Pipeline:
         # usage_list holds one entry per billed attempt, and a row that is re-sent in
         # realtime has two, so answered rows are counted apart from it.
         rows_with_usage = 0
+        billed_failed_rows = 0
 
         for idx in uncached_indices:
             custom_id = f"row-{idx}"
@@ -2533,6 +2534,9 @@ class Pipeline:
                     error=exc,
                 )
                 errors.append(row_error)
+                # Still holds a response whose batch attempt was billed.
+                if getattr(all_responses.get(f"row-{idx}"), "usage", None):
+                    billed_failed_rows += 1
                 results[idx] = {f: None for f in step.fields}
                 row_bar.update(1)
 
@@ -2595,6 +2599,7 @@ class Pipeline:
                 batch_id=primary_batch_id,
                 batch_ids=list(batch_ids),
             )
+            step_usage._billed_failed_rows = billed_failed_rows
 
         elapsed = _time.monotonic() - step_start
         return errors, step_usage, elapsed
