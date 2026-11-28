@@ -15,10 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Switching `structured_outputs` re-runs a step that uses the generated prompt. The cache used to return the old answer. (#236)
+- Grounded OpenAI steps no longer fail when a reasoning item has no content (or annotations are null), and an unrelated `TypeError` from a client is no longer reported as a client without `tools` support. (#247)
 
 ### Added
 - `attachments=` sends PDFs on OpenAI (realtime and batch) and Gemini, as well as Anthropic. Non-PDFs, gateways and text-only models fail the row before any call. (#179)
-- `LLMStep(outside_knowledge=False)` for extraction: the step answers only from the row, prior results, attached documents and search results, never from memory. (#228)
+- `LLMStep(outside_knowledge=False)` for extraction: the step is told to answer only from the row, prior results, attached documents and search results. It greatly reduces filling from memory but isn't a guarantee, so check extraction that matters. (#228)
 - A guide, "The prompt accrue sends", with the generated prompt in full, how to print yours without calling a model, and a template for replacing it with `system_prompt=`. (#228)
 - A grounded step logs one warning when rows were answered without a web search (OpenAI, Anthropic, Gemini 3 and 4). The web search guide now explains that Gemini searches but leaves sources out of JSON answers. (#231)
 

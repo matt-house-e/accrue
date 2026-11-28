@@ -901,12 +901,9 @@ def _extract_citations(response: Any) -> list[Citation]:
     citations: list[Citation] = []
     seen_urls: set[str] = set()
     for item in response.output:
-        if not hasattr(item, "content"):
-            continue
-        for part in item.content:
-            if not hasattr(part, "annotations"):
-                continue
-            for annotation in part.annotations:
+        # A reasoning item's content is None unless the API returns its text.
+        for part in getattr(item, "content", None) or []:
+            for annotation in getattr(part, "annotations", None) or []:
                 if getattr(annotation, "type", None) == "url_citation":
                     url = getattr(annotation, "url", "")
                     if url and url not in seen_urls:

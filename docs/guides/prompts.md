@@ -124,7 +124,7 @@ In a test over 16 listings for well-known products, asking for three facts that 
 | Default | 29 of 48 | 27 of 48 | 37 of 48 |
 | `outside_knowledge=False` | 0 of 48 | 1 of 48 | 8 of 48 |
 
-One run each on 2026-11-28, so treat the numbers as a guide. The switch is an instruction, not a guarantee: check a sample.
+One run each on 2026-11-28, so treat the numbers as a guide. The switch greatly reduces filling from memory, but it is an instruction to the model, not a guarantee: some cells were still filled. Check extraction that matters.
 
 ## Replace it: `system_prompt`
 
@@ -166,7 +166,7 @@ A good way to start is to print the generated prompt, copy it, and edit.
 | You want to | Use |
 |---|---|
 | Tell the model about the job | `system_prompt_header` |
-| Stop it filling gaps from memory | `outside_knowledge=False` |
+| Greatly reduce filling gaps from memory (not a guarantee) | `outside_knowledge=False` |
 | Change one field's behaviour | That field's `prompt`, `examples` or `enum` |
 | Change the role, the rules or the wording throughout | `system_prompt` |
 

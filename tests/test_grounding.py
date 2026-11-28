@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
@@ -13,6 +13,7 @@ from accrue.core.exceptions import PipelineError, StepError
 from accrue.schemas.grounding import Citation, GroundingConfig
 from accrue.steps.base import StepContext
 from accrue.steps.providers.base import LLMResponse
+from accrue.steps.providers.openai import OpenAIClient
 
 # ============================================================================
 # GroundingConfig
@@ -278,6 +279,95 @@ class TestLLMStepRunWithGrounding:
 
         with pytest.raises(StepError, match="does not support the 'tools' parameter"):
             await step.run(ctx)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error",
+        [
+            "'NoneType' object is not iterable",
+            "unexpected keyword argument 'bad'",
+            "got multiple values for keyword argument 'tools'",
+        ],
+    )
+    async def test_unrelated_type_error_is_not_blamed_on_tools(self, error):
+        """A TypeError raised inside complete() keeps its own message."""
+        mock_client = AsyncMock()
+        mock_client.complete = AsyncMock(side_effect=TypeError(error))
+        step = LLMStep("s", fields=["f1"], grounding=True, client=mock_client)
+
+        with pytest.raises(TypeError, match=error):
+            await step.run(StepContext(row={"x": 1}, fields={}, prior_results={}))
+
+
+def _openai_message(annotations):
+    return {
+        "type": "message",
+        "id": "msg_1",
+        "role": "assistant",
+        "status": "completed",
+        "content": [{"type": "output_text", "text": '{"f1": "ok"}', "annotations": annotations}],
+    }
+
+
+_URL_CITATION = {
+    "type": "url_citation",
+    "url": "https://example.com",
+    "title": "Example",
+    "start_index": 0,
+    "end_index": 1,
+}
+_REASONING = {"type": "reasoning", "id": "rs_1", "summary": []}
+
+
+class TestOpenAINullOutput:
+    """Null lists in a Responses API reply, parsed by the SDK's own types."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("output", "sources"),
+        [
+            pytest.param(
+                [_REASONING, _openai_message([_URL_CITATION])],
+                [{"url": "https://example.com", "title": "Example", "snippet": ""}],
+                id="reasoning-without-content",
+            ),
+            pytest.param(
+                [{**_REASONING, "content": None}, _openai_message([_URL_CITATION])],
+                [{"url": "https://example.com", "title": "Example", "snippet": ""}],
+                id="reasoning-content-null",
+            ),
+            pytest.param([_openai_message(None)], None, id="annotations-null"),
+            pytest.param(
+                [
+                    {
+                        "type": "web_search_call",
+                        "id": "ws_1",
+                        "status": "completed",
+                        "action": {"type": "search", "query": "q", "sources": None},
+                    },
+                    _openai_message([]),
+                ],
+                None,
+                id="search-sources-null",
+            ),
+        ],
+    )
+    async def test_null_lists(self, monkeypatch, output, sources):
+        from openai.types.responses import Response
+
+        monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+        client = OpenAIClient(api_key="test")
+        client._client = MagicMock()
+        client._client.responses.create = AsyncMock(
+            # construct() is how the SDK builds replies: lenient, no validation.
+            return_value=Response.construct(output=output, status="completed", usage=None)
+        )
+        step = LLMStep("s", fields=["f1"], grounding=True, client=client)
+
+        result = await step.run(StepContext(row={"x": 1}, fields={}, prior_results={}))
+
+        assert result.values["f1"] == "ok"
+        assert result.values.get("sources") == sources
 
 
 # ============================================================================

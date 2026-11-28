@@ -273,7 +273,7 @@ LLMStep("analyze",
 
 Note: `system_prompt_header` is ignored when `system_prompt` is set.
 
-For extraction, where a value that isn't in the row should come back empty, set `outside_knowledge=False` on the step. It replaces the rule that lets the model use what it knows. See [restricting where answers come from](prompts.md#restrict-where-answers-come-from-outside_knowledge).
+For extraction, where a value that isn't in the row should come back empty, set `outside_knowledge=False` on the step. It replaces the rule that lets the model use what it knows. This greatly reduces filling from memory but isn't a guarantee, so check extraction that matters. See [restricting where answers come from](prompts.md#restrict-where-answers-come-from-outside_knowledge).
 
 ## Gotchas
 
