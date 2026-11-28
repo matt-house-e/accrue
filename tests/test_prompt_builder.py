@@ -122,6 +122,18 @@ class TestBuildPrompt:
         assert "<row_data>" in parts.user
         assert "# Reminder" in parts.user
 
+    def test_field_names_without_specs(self):
+        parts = build_prompt({}, {"company": "Acme"}, field_names=["a", "b"])
+
+        assert "Top-level keys MUST be exactly: a, b" in parts.system
+        assert "# Field Specification Keys" not in parts.system
+        assert parts.user.endswith("JSON object with keys: a, b. No additional text.")
+
+    def test_field_names_default_to_spec_keys(self):
+        specs = {"x": FieldSpec(prompt="X"), "y": FieldSpec(prompt="Y")}
+        row = {"company": "Acme"}
+        assert build_prompt(specs, row) == build_prompt(specs, row, field_names=["x", "y"])
+
     def test_row_data_in_xml(self):
         specs = {"f1": FieldSpec(prompt="test")}
         row = {"company": "Acme", "industry": "Tech"}

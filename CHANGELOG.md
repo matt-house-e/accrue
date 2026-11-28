@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `__` internal fields on an `LLMStep` are in the structured-output schema. They were left out, so a strict decoder could not return them and later steps got nothing.
 - `LLMStep` warns at construction when a default can't pass the strict schema, such as `type: Number, default: "N/A"`.
 - `LLMStep` warns when a Claude step has more than 16 `default: None` fields, Anthropic's limit on nullable properties.
+- `LLMStep` with list-form `fields` names those fields in the prompt as the keys to return. The prompt used to list no keys at all. Cached results are kept: run `pipeline.clear_cache(step=...)` to redo rows answered with the old prompt.
 - `plan()` warns and gives no estimate when every sample row fails (for example a missing API key), instead of reporting 0 tokens. `run(confirm=True)` asks before going on. (#208)
 - An OpenAI reply cut off at `max_tokens` fails once with a clear error instead of being retried. (#207)
 - `GoogleClient(http_client=...)` works. The `google` extra now needs `google-genai>=1.46.0`. (#192)

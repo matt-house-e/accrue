@@ -58,6 +58,7 @@ def build_prompt(
     custom_system_prompt: str | None = None,
     system_prompt_header: str | None = None,
     structured_outputs: bool = False,
+    field_names: list[str] | None = None,
 ) -> PromptParts:
     """Build the system and user messages for an LLM enrichment call.
 
@@ -78,12 +79,16 @@ def build_prompt(
         structured_outputs: True when the response is constrained by a strict
             JSON schema.  The schema then decides which fields may be null,
             and the output rules must not ask for a null it forbids.
+        field_names: The keys the response must contain. Defaults to the
+            keys of ``field_specs``. Pass it for list-form fields, which
+            have names but no specs, so the prompt still names them.
 
     Returns:
         :class:`PromptParts` with the cacheable ``system`` half and the
         row-specific ``user`` half.
     """
-    field_names = list(field_specs.keys())
+    if field_names is None:
+        field_names = list(field_specs.keys())
 
     if custom_system_prompt is not None:
         instructions = custom_system_prompt
@@ -138,10 +143,10 @@ def _build_instructions(
     if system_prompt_header:
         parts.append(f"# Context\n{system_prompt_header}")
 
-    # -- Field Specification Keys (dynamic: only describe keys actually used)
-    keys_section = _build_keys_section(field_specs)
-    if keys_section:
-        parts.append(keys_section)
+    # -- Field Specification Keys (dynamic: only describe keys actually used).
+    # List-form fields have no specs, so there is nothing below to describe.
+    if field_specs:
+        parts.append(_build_keys_section(field_specs))
 
     # -- Output Rules
     parts.append(_build_output_rules(field_specs, field_names, structured_outputs))

@@ -137,8 +137,9 @@ class LLMStep:
                 references.
             fields: Fields this step produces.  Two forms:
 
-                * ``list[str]`` — field names only (prompts come from CSV or
-                  external field specs).
+                * ``list[str]`` — field names only, no specs.  The prompt
+                  names them as the required keys; per-field instructions
+                  come from your ``system_prompt``, if any.
                 * ``dict[str, str | dict]`` — inline field specs.  String
                   values are shorthand for ``{"prompt": value}``.  Dict values
                   are validated as :class:`FieldSpec` (keys: ``prompt``,
@@ -476,6 +477,8 @@ class LLMStep:
             custom_system_prompt=self._custom_system_prompt,
             system_prompt_header=self._system_prompt_header,
             structured_outputs=self._use_structured_outputs,
+            # List-form fields have no specs; name them as the required keys.
+            field_names=self.fields,
         )
 
     def row_independent_system(

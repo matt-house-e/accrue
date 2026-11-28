@@ -6,11 +6,13 @@ Accrue uses a 7-key field specification system to tell the LLM exactly what to e
 
 ### Shorthand list
 
-Pass a list of field names when prompts come from an external source (CSV column headers, a separate field spec file, etc.):
+Pass a list of field names when the names say enough, or when your own `system_prompt` carries the instructions:
 
 ```python
 LLMStep("classify", fields=["industry", "employee_count"], model="gpt-6-luna")
 ```
+
+The generated prompt names these fields as the keys to return, but gives no per-field instruction. For specs kept in a CSV, load them as a dict with `accrue.data.load_fields()` and pass that instead.
 
 ### Inline dict
 
