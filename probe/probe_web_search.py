@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import os
-import sys
 
 from accrue import LLMStep, Pipeline, web_search
 from accrue.steps.base import StepContext
@@ -53,7 +52,7 @@ def probe_grounding(label: str, model: str, **kw) -> None:
             **kw,
         )
         res = Pipeline([step]).run([ROW])
-        row = res.data.iloc[0].to_dict() if hasattr(res, "data") else {}
+        row = dict(res.data[0]) if res.data else {}
         errs = getattr(res, "errors", None)
         srcs = row.get("sources")
         print(
@@ -103,7 +102,6 @@ def probe_anthropic_strict_with_search() -> None:
 
 
 def main() -> None:
-    which = sys.argv[1:] or ["anthropic", "google", "openai"]
     print(
         "keys present:",
         {
@@ -111,19 +109,11 @@ def main() -> None:
             for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY")
         },
     )
-    if "anthropic" in which:
-        asyncio.run(probe_web_search("anthropic", model="claude-haiku-5-5", max_searches=1))
-        probe_anthropic_strict_with_search()
-        probe_grounding("anthropic", "claude-haiku-5-5")
-    if "google" in which:
-        asyncio.run(probe_web_search("google", model="gemini-3.1-flash-lite"))
-        asyncio.run(probe_web_search("google", model="gemini-2.5-flash-lite"))
-        probe_grounding("google", "gemini-3.1-flash-lite")
-        probe_grounding("google", "gemini-2.5-flash-lite")
-    if "openai" in which:
-        asyncio.run(probe_web_search("openai-default"))
-        asyncio.run(probe_web_search("openai", model="gpt-6-luna"))
-        probe_grounding("openai", "gpt-4.1-mini")
+    probe_grounding("anthropic", "claude-haiku-5-5")
+    probe_grounding("anthropic", "claude-sonnet-5-5")
+    asyncio.run(probe_web_search("google", model="gemini-3.5-flash-lite"))
+    asyncio.run(probe_web_search("openai-default"))
+    probe_grounding("openai", "gpt-4.1-mini")
 
 
 if __name__ == "__main__":
