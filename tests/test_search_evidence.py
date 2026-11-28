@@ -95,6 +95,9 @@ async def test_gemini_json_answer_without_metadata_shows_its_search(genai_types)
     assert _sent_config(client)["tool_config"] == FLAG
     assert response._searched is True
     assert response.citations == []
+    # Left in, they make the SDK's response.text log a warning of its own.
+    sent = client._client.aio.models.generate_content.return_value
+    assert [p.text for p in sent.candidates[0].content.parts] == ["{}"]
 
 
 @pytest.mark.asyncio
@@ -170,6 +173,15 @@ async def test_gemini_ungrounded_request_unchanged(genai_types):
     response = await _complete(client, "gemini-3.8-flash", tools=None)
     assert "tool_config" not in _sent_config(client)
     assert response._searched is None
+
+
+@pytest.mark.asyncio
+async def test_gemini_plain_text_request_unchanged(genai_types):
+    """web_search() gets its metadata without the option."""
+    client = _gemini([], NS(web_search_queries=["q"], grounding_chunks=None))
+    response = await _complete(client, "gemini-3.8-flash", response_format=None)
+    assert "tool_config" not in _sent_config(client)
+    assert response._searched is True
 
 
 def test_real_sdk_knows_the_option():

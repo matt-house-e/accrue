@@ -135,7 +135,8 @@ class GoogleClient:
                 elif fmt_type == "json_object":
                     config["response_mime_type"] = "application/json"
 
-            reports_searches = bool(gemini_tools) and _can_report_searches(
+            # Only for JSON answers: plain text comes back with its metadata.
+            reports_searches = bool(gemini_tools and response_format) and _can_report_searches(
                 client, model, provider_kwargs, types
             )
             if reports_searches:
@@ -153,6 +154,9 @@ class GoogleClient:
         except Exception as exc:
             raise _classify_google_exc(exc, model) from exc
 
+        searched = bool(gemini_tools) and _search_ran(response)
+        if reports_searches:
+            _drop_tool_parts(response)
         content = response.text or ""
 
         # Cut off at max_output_tokens: a parse retry would send the same
@@ -171,7 +175,7 @@ class GoogleClient:
         usage = _usage_from_metadata(response.usage_metadata, model)
 
         result = LLMResponse(content=content, usage=usage, citations=citations)
-        if gemini_tools and _search_ran(response):
+        if searched:
             result._searched = True
         elif reports_searches:
             # Only now does the absence of a search mean anything.
@@ -427,6 +431,14 @@ def _search_ran(response: Any) -> bool:
         if isinstance(found, list) and found:
             return True
     return False
+
+
+def _drop_tool_parts(response: Any) -> None:
+    """Remove server-side tool parts, so ``response.text`` doesn't warn about them."""
+    for candidate in getattr(response, "candidates", None) or []:
+        parts = getattr(getattr(candidate, "content", None), "parts", None)
+        if isinstance(parts, list):
+            parts[:] = [p for p in parts if not (p.tool_call or p.tool_response)]
 
 
 def _extract_citations(response: Any) -> list[Citation]:
