@@ -1090,6 +1090,8 @@ class TestAnthropicClient:
 
 # Models that removed the sampling parameters: any explicit temperature 400s.
 NO_TEMPERATURE_MODELS = [
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
     "claude-sonnet-5",
     "claude-opus-5",
     "claude-fable-5",

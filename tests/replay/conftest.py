@@ -300,7 +300,7 @@ def pytest_terminal_summary(terminalreporter):
             terminalreporter.write_line(line)
         terminalreporter.write_line(f"total: {BUDGET.spent} tokens, ceiling {BUDGET.ceiling}")
     if _prose_drift:
-        title = f"replay: prompt wording drift in {len(_prose_drift)} requests (passes)"
+        title = f"replay: prompt wording drift in {len(_prose_drift)} places (passes)"
         terminalreporter.section(title, yellow=True, bold=True)
         terminalreporter.write_line("- recorded wording, + wording sent now")
         # One wording change usually reaches every scenario: show it once.

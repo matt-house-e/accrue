@@ -28,6 +28,7 @@ from ._cassette import (
     http_modules,
     normalise_body,
     normalise_request,
+    wording_diff,
 )
 from .conftest import pinned_version, replaying, skip_reason, strict
 
@@ -171,6 +172,9 @@ class TestProse:
             "  + Other words.",
         ]
 
+    def test_white_space_drift_is_visible(self):
+        assert wording_diff("a b", "a  b") == ["only white space differs:", "- 'a b'", "+ 'a  b'"]
+
     def test_drift_shows_only_the_lines_that_changed(self, http):
         prompt = "\n".join(f"Rule {n} of a long prompt, the same in both." for n in range(60))
         bodies = [
@@ -195,7 +199,8 @@ class TestProse:
         long = edited(system=[{"type": "text", "text": "x" * 7000}])
         assert send(player, http, long) == "one"
         assert (
-            "text too long to store, 16 bytes in the cassette, 7000 sent" in (player.prose_drift[0])
+            "content differs (too long to store): 16 bytes in the cassette, 7000 sent"
+            in (player.prose_drift[0])
         )
 
     def test_a_shape_change_beside_wording_shows_only_the_shape(self, http):

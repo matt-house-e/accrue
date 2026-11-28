@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from accrue import LLMStep
 
+from .conftest import MODE
 from .scenarios import FIELDS, ROWS, anthropic_answer, assert_anthropic_usage, run_step
 
 OLD_VERSION = "2023-06-01"
@@ -32,10 +33,28 @@ def facts(model: str, **kwargs: Any) -> LLMStep:
     return LLMStep("facts", client=AnthropicClient(), model=model, **settings)
 
 
-def assert_rows_match(run, tape) -> None:
-    """Each output row is the JSON in its recorded response."""
+def assert_prompts(tape, rows=ROWS[:1], fields=FIELDS) -> None:
+    """Each request carries its own row and every field's instruction.
+
+    The cassette match lets wording vary, so what must not be lost is checked here.
+    """
+    assert len(tape.requests) == len(rows)
+    for i, (request, row) in enumerate(zip(tape.requests, rows)):
+        system = request.raw["system"][0]["text"]
+        user = request.raw["messages"][0]["content"]
+        for column, value in row.items():
+            assert value in user, f"request {i}: $.messages[0].content lacks the row's {column!r}"
+        for name, spec in fields.items():
+            assert name in system and spec["prompt"] in system, (
+                f"request {i}: $.system[0].text lacks the field {name!r}"
+            )
+
+
+def assert_rows_match(run, tape, rows=ROWS[:1], fields=FIELDS) -> None:
+    """Each request carries its row; each output row is the JSON in its response."""
+    assert_prompts(tape, rows, fields)
     assert [str(e) for e in run.errors] == []
-    assert len(tape.responses) == len(run.rows)
+    assert len(tape.responses) == len(run.rows) == len(rows)
     for row, response in zip(run.rows, tape.responses):
         answer = anthropic_answer(response)
         assert {name: row[name] for name in answer} == answer
@@ -67,6 +86,8 @@ class TestTemperature:
     @pytest.mark.parametrize("set_by", ["default", "config"])
     def test_no_temperature_for_model(self, cassette, set_by):
         """Claude 5 rejects it on every API version. #109 sent it."""
+        if set_by != "default" and MODE == "record":
+            pytest.skip("the same request again: record it once")
         with cassette("anthropic/no_temperature_for_model") as tape:
             config = {"temperature": 0.7} if set_by == "config" else {}
             run = run_step(
@@ -87,7 +108,7 @@ class TestTemperature:
         assert_anthropic_usage(run, tape.responses)
 
     def test_no_temperature_recommended_model(self, cassette):
-        """The Claude model the docs recommend, exactly as a new user runs it."""
+        """A model the docs recommend, with no ``provider_kwargs`` at all."""
         with cassette("anthropic/no_temperature_recommended_model") as tape:
             run = run_step(facts("claude-haiku-5-5", max_tokens=1000))
             assert_no_temperature(tape)
@@ -120,6 +141,7 @@ class TestTemperature:
             )
         (request,) = tape.requests
         assert request.raw["temperature"] == 0.3
+        assert_prompts(tape)
         (error,) = run.errors
         assert "temperature" in tape.responses[0]["error"]["message"]
         assert "Remove any temperature set in provider_kwargs" in str(error.error)
@@ -141,6 +163,12 @@ class Profile(BaseModel):
     evidence: list[Evidence]
 
 
+PROFILE_FIELDS = {
+    "sector": {"prompt": "The company's sector"},
+    "evidence": {"prompt": "One quote from the row, with your confidence"},
+}
+
+
 class TestOutput:
     def test_custom_schema(self, cassette):
         """A nested Pydantic model with an enum, as the decoder's schema."""
@@ -148,10 +176,7 @@ class TestOutput:
             run = run_step(
                 facts(
                     "claude-haiku-5-5",
-                    fields={
-                        "sector": {"prompt": "The company's sector"},
-                        "evidence": {"prompt": "One quote from the row, with your confidence"},
-                    },
+                    fields=PROFILE_FIELDS,
                     schema=Profile,
                     structured_outputs=True,
                     provider_kwargs=NO_THINKING,
@@ -161,7 +186,7 @@ class TestOutput:
         assert schema["additionalProperties"] is False
         assert set(schema["required"]) == {"sector", "evidence"}
         assert schema["$defs"]["Confidence"]["enum"] == ["low", "high"]
-        assert_rows_match(run, tape)
+        assert_rows_match(run, tape, fields=PROFILE_FIELDS)
         assert_anthropic_usage(run, tape.responses)
 
     def test_truncated(self, cassette):
@@ -171,6 +196,14 @@ class TestOutput:
                 facts("claude-haiku-5-5", max_tokens=8, provider_kwargs=NO_THINKING), ROWS[:1]
             )
         assert tape.responses[0]["stop_reason"] == "max_tokens"
-        assert len(tape.requests) == 1
+        assert_prompts(tape)
         (error,) = run.errors
         assert "truncated at max_tokens=8" in str(error.error)
+
+    @pytest.mark.xfail(strict=True, raises=AssertionError, reason="#239: usage is dropped")
+    @pytest.mark.skipif(MODE == "record", reason="replays the cassette of test_truncated")
+    def test_truncated_usage(self, cassette):
+        """The truncated answer was billed, so the cost report has to count it."""
+        with cassette("anthropic/truncated") as tape:
+            run = run_step(facts("claude-haiku-5-5", max_tokens=8, provider_kwargs=NO_THINKING))
+        assert_anthropic_usage(run, tape.responses)

@@ -201,11 +201,16 @@ def wording_diff(recorded: Any, sent: Any) -> list[str]:
     if isinstance(recorded, str) and isinstance(sent, str):
         diff = difflib.unified_diff(recorded.split("\n"), sent.split("\n"), n=0, lineterm="")
         changed = list(diff)[2:]  # without the file header
-        return [f"{line[0]} {line[1:]}" for line in changed if line[0] in "-+"]
+        lines = [f"{line[0]} {line[1:]}" for line in changed if line[0] in "-+"]
+        if recorded.split() == sent.split():
+            return ["only white space differs:"] + [f"{line[0]} {line[2:]!r}" for line in lines]
+        return lines
     sizes = [
         v["bytes"] if isinstance(v, dict) else len(v.encode("utf-8")) for v in (recorded, sent)
     ]
-    return [f"text too long to store, {sizes[0]} bytes in the cassette, {sizes[1]} sent"]
+    return [
+        f"content differs (too long to store): {sizes[0]} bytes in the cassette, {sizes[1]} sent"
+    ]
 
 
 def _short(value: Any, limit: int = 100) -> str:

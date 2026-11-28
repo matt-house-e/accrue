@@ -83,7 +83,7 @@ def test_realtime(cassette):
 Give the test the scenario's name, so `-k` finds it. Assert the keys that matter by
 name, and compare usage with the recorded `usage` objects in `tape.responses`. A request
 the API accepts but that is still wrong would otherwise be blessed by the next recording.
-A model family an adapter special-cases, or the docs recommend, needs a scenario.
+A new model family that an adapter special-cases, or the docs recommend, needs a scenario.
 
 Recording calls the real API and costs money. Use the cheapest model that shows the
 behaviour, a few rows and a low `max_tokens`.
