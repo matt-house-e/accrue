@@ -31,8 +31,15 @@ def build_response_model(
     """Dynamically create a Pydantic model from field specifications.
 
     The generated model:
-      - Has one field per spec, typed according to ``spec.type``.
+      - Has one required field per spec, typed according to ``spec.type``.
       - Enum specs produce ``Literal["val1", "val2", ...]`` types.
+      - A spec that sets ``default`` to ``None`` explicitly is nullable
+        (``X | None``, still required), so a strict decoder can return null
+        for it.  See :func:`is_nullable`.
+      - ``__`` internal fields are included under their real key through a
+        pydantic alias (Pydantic forbids leading underscores in field names).
+        Under a strict schema with ``additionalProperties: false`` the model
+        could not emit them otherwise.  Validate and dump with aliases.
       - Uses ``extra="forbid"`` → ``additionalProperties: false`` in JSON Schema.
       - Field descriptions combine prompt, format, and examples for
         better schema-level guidance to the model.
@@ -44,15 +51,21 @@ def build_response_model(
 
     from pydantic import Field
 
+    used_names = {name for name in field_specs if not name.startswith("_")}
     for name, spec in field_specs.items():
-        # Skip __ internal fields — Pydantic forbids leading underscores.
-        # These fields are still included in the prompt and parsed from the
-        # raw JSON response, but they bypass schema validation.
-        if name.startswith("__"):
-            continue
-        annotation = _resolve_type(spec)
+        annotation: Any = _resolve_type(spec)
+        if is_nullable(spec):
+            annotation = annotation | None
         description = _build_description(spec)
-        field_definitions[name] = (annotation, Field(description=description))
+        if name.startswith("_"):
+            attr = _internal_attr_name(name, used_names)
+            used_names.add(attr)
+            field_definitions[attr] = (
+                annotation,
+                Field(alias=name, title=name, description=description),
+            )
+        else:
+            field_definitions[name] = (annotation, Field(description=description))
 
     model = create_model(
         "EnrichmentResponse",
@@ -62,6 +75,72 @@ def build_response_model(
     return model
 
 
+def is_nullable(spec: FieldSpec) -> bool:
+    """True when the spec sets ``default`` to ``None`` explicitly.
+
+    That is how a user asks for missing data to come back as ``None``, so the
+    generated schema has to let the model return null for the field.
+    """
+    return "default" in spec.model_fields_set and spec.default is None
+
+
+def allowed_enum(spec: FieldSpec) -> list[str] | None:
+    """The values an enum field may take: its ``enum``, plus its default.
+
+    A string ``default`` that is not a member is appended last, so a strict
+    schema can return it (``enum: [Low, High], default: "Unknown"``).  Members
+    are compared exactly: a default that differs from a member only in case is
+    appended too, because the schema must accept the default as written.
+    ``None`` defaults are handled by :func:`is_nullable` instead.
+    """
+    if not spec.enum:
+        return spec.enum
+    values = list(spec.enum)
+    if (
+        "default" in spec.model_fields_set
+        and isinstance(spec.default, str)
+        and spec.default not in values
+    ):
+        values.append(spec.default)
+    return values
+
+
+def default_type_mismatch(spec: FieldSpec) -> bool:
+    """True when a non-None ``default`` cannot pass the field's strict schema.
+
+    Such a default is never returned under structured outputs: the decoder
+    must emit a value of the declared type (``type: Number, default: "N/A"``).
+    """
+    if "default" not in spec.model_fields_set or spec.default is None:
+        return False
+    if spec.enum:
+        return not isinstance(spec.default, str)
+    expected = _DEFAULT_TYPES.get(spec.type, str)
+    if spec.type == "Number" and isinstance(spec.default, bool):
+        return True
+    return not isinstance(spec.default, expected)
+
+
+_DEFAULT_TYPES: dict[str, type | tuple[type, ...]] = {
+    "String": str,
+    "Number": (int, float),
+    "Boolean": bool,
+    "Date": str,
+    "List[String]": list,
+    "JSON": dict,
+}
+
+
+def _internal_attr_name(name: str, used: set[str]) -> str:
+    """A Python attribute name for an ``_``-prefixed key, unique among ``used``."""
+    base = "internal_" + (name.lstrip("_") or "field")
+    attr, n = base, 1
+    while attr in used:
+        n += 1
+        attr = f"{base}_{n}"
+    return attr
+
+
 def build_json_schema(field_specs: dict[str, FieldSpec]) -> dict[str, Any]:
     """Build the ``response_format`` dict for OpenAI structured outputs.
 
@@ -69,7 +148,7 @@ def build_json_schema(field_specs: dict[str, FieldSpec]) -> dict[str, Any]:
         ``{"type": "json_schema", "json_schema": {"name": ..., "schema": ..., "strict": True}}``
     """
     model = build_response_model(field_specs)
-    schema = model.model_json_schema()
+    schema = model.model_json_schema(by_alias=True)
 
     # Ensure additionalProperties: false at top level for strict mode
     schema["additionalProperties"] = False
@@ -198,10 +277,12 @@ def _strictify(node: Any) -> None:
 def _resolve_type(spec: FieldSpec) -> type:
     """Map a FieldSpec to a Python type annotation.
 
-    Enum fields → ``Literal["val1", "val2", ...]``.
+    Enum fields → ``Literal["val1", "val2", ...]``, plus a non-member string
+    default (see :func:`allowed_enum`).
     """
-    if spec.enum is not None and len(spec.enum) > 0:
-        return Literal[tuple(spec.enum)]  # type: ignore[valid-type]
+    values = allowed_enum(spec)
+    if values:
+        return Literal[tuple(values)]  # type: ignore[valid-type]
 
     return _TYPE_MAP.get(spec.type, str)
 

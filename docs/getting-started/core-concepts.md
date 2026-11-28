@@ -24,7 +24,7 @@ Fields are the core abstraction. A field spec can set `prompt`, `type`, `format`
 
 ## Internal Fields
 
-Fields prefixed with `__` (e.g., `__web_context`) are internal. They pass data between steps but are filtered from the final output automatically. Downstream steps can still access them via `prior_results`.
+Fields prefixed with `__` (e.g., `__web_context`) are internal. They pass data between steps but are filtered from the final output automatically. Downstream steps can still access them via `prior_results`. An `LLMStep` can produce one: it is part of the step's structured-output schema.
 
 ## Providers
 

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behaviour changes
+- A field with `default: None` is nullable in the structured-output schema, so the model can return null when the data has none. Steps with such fields, or with `__` internal fields, have a new schema and re-run once. (#216)
+- An enum field's string default that isn't in its list is now an allowed value in the schema and the prompt's `<enum>` listing, so `enum: [Low, High], default: "Unknown"` can return "Unknown". Such steps have a new schema and re-run once. (#216)
+- Under structured outputs the generated prompt no longer asks for null on non-String fields the schema does not allow to be null, and shows a `None` default as `null`. (#216)
+
+### Fixed
+- A `default: None` field can come back as `None` under structured outputs. It used to be forced to a value of its type, or fail the row if the model sent null. (#216)
+- `__` internal fields on an `LLMStep` are in the structured-output schema. They were left out, so a strict decoder could not return them and later steps got nothing. (#216)
+- `LLMStep` warns at construction when a default can't pass the strict schema, such as `type: Number, default: "N/A"`. (#216)
+- `LLMStep` warns when a Claude step has more than 16 `default: None` fields, Anthropic's limit on nullable properties. (#216)
+- `LLMStep` with list-form `fields` names those fields in the prompt as the keys to return. The prompt used to list no keys at all. Cached results are kept: run `pipeline.clear_cache(step=...)` to redo rows answered with the old prompt. (#216)
+
 ## [1.7.0] - 2026-11-28
 
 `gpt-6-luna` is the default model ahead of the `gpt-4.1-mini` shutdown, `web_search()` runs on Anthropic, OpenAI or Google, and a round of adapter fixes.
