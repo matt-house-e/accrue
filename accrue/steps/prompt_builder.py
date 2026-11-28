@@ -37,6 +37,22 @@ from .schema_builder import allowed_enum, is_nullable
 TASK_INSTRUCTION = "Analyze the provided data and return the requested fields as JSON."
 
 
+#: Output rule on where answers may come from, when the model may use what it knows.
+SOURCES_RULE_KNOWLEDGE = (
+    "- Work from what you are given first: the row data, prior results, and any attached "
+    "documents or search results. For anything they do not contain, you may use what you "
+    "reliably know about the subject. Do not estimate, and do not infer a value from what "
+    "is typical."
+)
+
+#: The same rule with ``outside_knowledge=False``: answers come only from what is given.
+SOURCES_RULE_GIVEN_ONLY = (
+    "- Use only what you are given: the row data, prior results, and any attached documents "
+    "or search results. Do not add facts from memory, even ones you are sure of. If what you "
+    "are given does not say, the value is missing."
+)
+
+
 class PromptParts(NamedTuple):
     """A prompt split at the static/variable boundary.
 
@@ -59,6 +75,7 @@ def build_prompt(
     system_prompt_header: str | None = None,
     structured_outputs: bool = False,
     field_names: list[str] | None = None,
+    outside_knowledge: bool = True,
 ) -> PromptParts:
     """Build the system and user messages for an LLM enrichment call.
 
@@ -82,6 +99,11 @@ def build_prompt(
         field_names: The keys the response must contain. Defaults to the
             keys of ``field_specs``. Pass it for list-form fields, which
             have names but no specs, so the prompt still names them.
+        outside_knowledge: When True (the default) the model may fill a value
+            from what it knows when the row does not contain it.  When False
+            the output rules restrict it to the row, prior results and
+            anything attached or retrieved for the step.  Ignored when
+            ``custom_system_prompt`` is set.
 
     Returns:
         :class:`PromptParts` with the cacheable ``system`` half and the
@@ -94,7 +116,7 @@ def build_prompt(
         instructions = custom_system_prompt
     else:
         instructions = _build_instructions(
-            field_specs, field_names, system_prompt_header, structured_outputs
+            field_specs, field_names, system_prompt_header, structured_outputs, outside_knowledge
         )
 
     # Static half: instructions + field specs. Both derive from step config
@@ -126,6 +148,7 @@ def _build_instructions(
     field_names: list[str],
     system_prompt_header: str | None = None,
     structured_outputs: bool = False,
+    outside_knowledge: bool = True,
 ) -> str:
     """Build the Role + Context + Field Specification Keys + Output Rules sections."""
     parts: list[str] = []
@@ -149,7 +172,9 @@ def _build_instructions(
         parts.append(_build_keys_section(field_specs))
 
     # -- Output Rules
-    parts.append(_build_output_rules(field_specs, field_names, structured_outputs))
+    parts.append(
+        _build_output_rules(field_specs, field_names, structured_outputs, outside_knowledge)
+    )
 
     return "\n\n".join(parts)
 
@@ -179,7 +204,7 @@ def _build_keys_section(field_specs: dict[str, FieldSpec]) -> str:
     if "bad_examples" in used:
         lines.append("- **bad_examples**: anti-patterns to avoid")
     if "default" in used:
-        lines.append("- **default**: last-resort fallback if you truly cannot determine the value")
+        lines.append("- **default**: the value to return when the answer cannot be determined")
 
     return "\n".join(lines)
 
@@ -188,6 +213,7 @@ def _build_output_rules(
     field_specs: dict[str, FieldSpec],
     field_names: list[str],
     structured_outputs: bool = False,
+    outside_knowledge: bool = True,
 ) -> str:
     """Build the Output Rules section with conditional rules."""
     used = _detect_used_keys(field_specs)
@@ -207,28 +233,21 @@ def _build_output_rules(
         )
     if "format" in used:
         lines.append("- For fields with a format, follow the specified pattern precisely.")
-    lines.append(
-        "- Always attempt to determine a value using the row data, "
-        "prior results, and your general knowledge."
-    )
+    lines.append(SOURCES_RULE_KNOWLEDGE if outside_knowledge else SOURCES_RULE_GIVEN_ONLY)
+    lines.append("- A missing value is better than a guess, which nobody can tell from a fact.")
     if "default" in used:
-        lines.append(
-            "- Only if you genuinely cannot determine a value after "
-            "exhausting all available information, you may use the "
-            "field's default value as a last resort."
-        )
+        lines.append("- If you cannot determine a value, return the field's default.")
         if any(is_nullable(spec) for spec in field_specs.values()):
             lines.append("- A default of null means: return JSON null for that field.")
     elif structured_outputs:
         # The strict schema only allows null where a spec sets default None,
         # so don't ask for null on other types here.
         lines.append(
-            "- If you genuinely cannot determine a value for a String field, "
-            'return "Unable to determine".'
+            '- If you cannot determine a value for a String field, return "Unable to determine".'
         )
     else:
         lines.append(
-            "- If you genuinely cannot determine a value, return "
+            "- If you cannot determine a value, return "
             '"Unable to determine" for String fields, null for other types.'
         )
 

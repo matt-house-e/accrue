@@ -124,6 +124,7 @@ LLMStep(
     provider_kwargs: dict | None = None,      # merged into the API call; part of the cache key
     attachments: str | None = None,           # column holding Document / path / bytes / list (Anthropic only)
     run_on_upstream_error: bool = False,      # run even if a depends_on step failed on this row
+    outside_knowledge: bool = True,           # False: answer only from the row, never from memory (after 1.8.0)
 )
 ```
 

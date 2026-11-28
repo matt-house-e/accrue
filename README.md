@@ -205,6 +205,8 @@ Add `--pipeline module:attr` to retry failed rows from the dashboard with one cl
 
 - **Field specs.** Describe each output field with `prompt`, `type`, `format`, `enum`, `examples`, `bad_examples` and `default`. Accrue turns them into a structured-output schema and validates every answer. [Field specs guide](docs/guides/field-specifications.md)
 
+- **A prompt you can read and replace.** Accrue writes the prompt from your field specs. You can print it without calling a model, add context with `system_prompt_header`, set `outside_knowledge=False` so a step answers only from the row and never from memory, or swap in your own with `system_prompt=`. [The prompt accrue sends](docs/guides/prompts.md)
+
 - **Caching and checkpoints.** A local SQLite cache keyed on each row and prompt, cleared automatically when the prompt changes. Progress is saved after each step so a crashed run can resume. [Caching guide](docs/guides/caching.md)
 
 - **Batch API.** `LLMStep(batch=True)` uses the OpenAI and Anthropic batch endpoints for about half the price. It works with the cache, splits large jobs and falls back to normal calls for rows that fail. [Batch guide](docs/guides/batch-api.md)

@@ -81,6 +81,7 @@ nav:
       - The accrue skill: getting-started/claude-code-skill.md
   - Guides:
       - Field specifications: guides/field-specifications.md
+      - The prompt accrue sends: guides/prompts.md
       - Configuration: guides/configuration.md
       - Providers: guides/providers.md
       - Function steps: guides/function-steps.md

@@ -59,7 +59,7 @@ This step decides the quality of everything after it. Each field is a spec with 
 
 - **Prefer a closed set to free text.** An `enum` can be counted, filtered and compared between runs. Free text can't.
 - **Write the decision rule into the prompt**, with the boundary cases. "Urgent = no service, or a repeat contact about the same fault" beats "How urgent is it?". The model has only the prompt and the row: it cannot know your thresholds.
-- **Say where the answer may come from.** By default accrue tells the model to use the row, earlier steps and its general knowledge. For extraction that is wrong, so put "Use only the text in the row. Do not use outside knowledge." in `system_prompt_header`.
+- **Say where the answer may come from.** By default the model may fill a value from what it knows when the row doesn't contain it. That suits research (a company name in, its industry out) and is wrong for extraction, where a value that isn't on the page should come back empty. For extraction pass `outside_knowledge=False` to the step. On accrue 1.8.0 and earlier that argument doesn't exist: put "Use only the text in the row. Do not use outside knowledge." in `system_prompt_header`, and check the sample closely, because the header is not reliably followed on Claude and Gemini models.
 - **Ask for the raw fact, and compute the rest in code.** Extract the price, the pack size and whether VAT is included, then do the division in a `FunctionStep` or pandas. Models are unreliable at arithmetic, and code can be checked.
 - **Keep it to fields that drive a decision.** Each one costs tokens on every row and is one more thing to check.
 

@@ -1257,3 +1257,22 @@ class TestCustomSchemaStructuredOutputs:
         )
         with pytest.raises((StepError, ValidationError)):
             await step.run(_make_ctx())
+
+
+class TestOutsideKnowledgeStep:
+    def test_step_passes_the_switch_to_the_prompt(self):
+        step = LLMStep("s", fields={"f": "p"}, outside_knowledge=False, api_key="k")
+        assert "Use only what you are given" in step.row_independent_system()
+        assert (
+            "reliably know" in LLMStep("s", fields={"f": "p"}, api_key="k").row_independent_system()
+        )
+
+    def test_switch_changes_the_cache_key_only_when_off(self):
+        from accrue.core.cache import _compute_step_cache_key as key
+
+        def k(**kw):
+            step = LLMStep("s", fields={"f": "p"}, api_key="k", **kw)
+            return key(step, {"a": 1}, {}, {"f": {"prompt": "p"}})
+
+        assert k() == k(outside_knowledge=True)
+        assert k() != k(outside_knowledge=False)

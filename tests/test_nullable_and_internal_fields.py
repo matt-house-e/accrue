@@ -196,11 +196,11 @@ class TestOutputRules:
         assert "null" not in system
         assert '"Unable to determine"' in system
 
-    def test_json_object_no_default_text_unchanged(self):
+    def test_json_object_no_default_text(self):
         specs = {"n": FieldSpec(prompt="p", type="Number")}
         system = build_prompt(specs, {}).system
         assert (
-            '- If you genuinely cannot determine a value, return "Unable to determine" '
+            '- If you cannot determine a value, return "Unable to determine" '
             "for String fields, null for other types." in system
         )
 

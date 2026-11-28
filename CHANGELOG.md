@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behaviour changes
+- The generated prompt no longer tells the model to "always attempt to determine a value" from its general knowledge. It now says to work from what is given first, use only what it reliably knows beyond that, not to infer from what is typical, and that a missing value is better than a guess. Expect more empty cells where the data has no answer. The prompt text is not part of the cache key, so cached rows keep their old answers until the step re-runs or you call `pipeline.clear_cache(step=...)`. (#228)
+
+### Added
+- `LLMStep(outside_knowledge=False)` for extraction: the step answers only from the row, prior results, attached documents and search results, never from memory. (#228)
+- A guide, "The prompt accrue sends", with the generated prompt in full, how to print yours without calling a model, and a template for replacing it with `system_prompt=`. (#228)
+
 ## [1.8.0] - 2026-11-28
 
 Empty values work: a field with `default: None` can come back empty on every provider, internal fields and enum defaults reach the schema, and the `/accrue` skill is rewritten and installs outside this repo.
