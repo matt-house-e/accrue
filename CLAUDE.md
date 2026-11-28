@@ -68,6 +68,7 @@ comments. Write it the way you'd explain it to a colleague: plain, direct and br
 ```bash
 pytest                          # Run all tests — tests/integration excluded via norecursedirs
 pytest tests/integration/       # Integration tests, opt-in only
+pytest tests/replay             # Recorded provider conversations, no keys; see tests/replay/README.md
 pytest -x -q                    # Fast fail
 pytest --cov --cov-report=term --cov-report=html   # Coverage (HTML in htmlcov/; CI uploads it from the ubuntu 3.13 leg)
 python -m tests.test_public_api --update   # Regenerate the public API snapshot
