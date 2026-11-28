@@ -117,7 +117,7 @@ Enable caching to skip redundant API calls. The cache key is derived from the in
 config = EnrichmentConfig(
     enable_caching=True,
     cache_ttl=7200,       # 2 hours
-    cache_dir="./.accrue",  # Default: ~/.cache/accrue
+    cache_dir="./.accrue",  # Directory for cache.db (default: ~/.cache/accrue)
 )
 ```
 

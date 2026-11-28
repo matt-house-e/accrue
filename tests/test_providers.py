@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -1577,6 +1578,24 @@ class TestAnthropicApiVersionTemperature:
         assert create.await_args_list[1].kwargs["extra_body"] == {"foo": 1}
 
     @pytest.mark.asyncio
+    async def test_extra_body_temperature_is_the_users_and_not_retried(self):
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(
+                mock_mod, side_effect=mock_mod.APIError(self.REJECTION, status_code=400)
+            )
+            with pytest.raises(LLMAPIError):
+                await self._call(
+                    client,
+                    model="claude-sonnet-4-6",
+                    provider_kwargs={"extra_body": {"temperature": 0.5}},
+                )
+
+        create = client._client.messages.create
+        assert create.await_count == 1
+        assert create.call_args.kwargs["extra_body"] == {"temperature": 0.5}
+
+    @pytest.mark.asyncio
     async def test_retry_happens_only_once(self):
         mock_mod = _anthropic_mock_module()
         with patch.dict(sys.modules, {"anthropic": mock_mod}):
@@ -1631,7 +1650,8 @@ class TestAnthropicApiVersionTemperature:
             client = anthropic.AsyncAnthropic(api_key="test")
             version = _api_version(client, None)
 
-        assert isinstance(version, str) and len(version) == 10
+        assert isinstance(version, str)
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", version)
 
 
 class TestAnthropicOutputConfigMerge:

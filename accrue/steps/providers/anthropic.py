@@ -231,21 +231,25 @@ class AnthropicClient:
         # Merge provider-specific kwargs (escape hatch for new features like
         # thinking, effort, etc.); output_config is deep-merged (#188).  A
         # temperature set here is the user's own and is never retried away.
-        user_temperature = bool(provider_kwargs) and "temperature" in provider_kwargs
+        user_extra_body = (provider_kwargs or {}).get("extra_body")
+        user_temperature = "temperature" in (provider_kwargs or {}) or (
+            isinstance(user_extra_body, dict) and "temperature" in user_extra_body
+        )
         _merge_provider_kwargs(kwargs, provider_kwargs)
 
-        # Warn only when no temperature reaches the API at all (issue #109).
-        if "temperature" not in kwargs:
-            self._warn_temperature_dropped(model, temperature)
-        else:
+        if "temperature" in kwargs:
             # anthropic>=1.0 removed the sampling parameters from the
             # ``messages.create()`` signature (TypeError: unexpected keyword
             # argument 'temperature') while the API still accepts them in the
             # body. ``extra_body`` merges into the JSON body on every SDK
             # version, so it is the one place the value always reaches the API.
+            # A temperature the user put in ``extra_body`` themselves wins.
             extra_body = dict(kwargs.pop("extra_body", None) or {})
-            extra_body["temperature"] = kwargs.pop("temperature")
+            extra_body.setdefault("temperature", kwargs.pop("temperature"))
             kwargs["extra_body"] = extra_body
+        # Warn only when no temperature reaches the API at all (issue #109).
+        if "temperature" not in (kwargs.get("extra_body") or {}):
+            self._warn_temperature_dropped(model, temperature)
 
         from anthropic import APIError, APITimeoutError, RateLimitError
 
@@ -359,8 +363,20 @@ class AnthropicClient:
                 raise ValueError(f"Duplicate custom_id in batch: {req.custom_id!r}")
             seen.add(req.custom_id)
 
-        # Batch requests carry no headers of their own: the client's version applies.
-        api_version = _api_version(client, None)
+        # ``extra_headers`` and ``extra_body`` are SDK request options, not body
+        # fields.  A batch is one HTTP request, so headers apply to the whole
+        # batch (and must agree), and decide the API version every request in
+        # it is validated against.
+        header_sets = {
+            repr(sorted(((r.provider_kwargs or {}).get("extra_headers") or {}).items()))
+            for r in requests
+        }
+        if len(header_sets) > 1:
+            raise ValueError("All requests in one batch must share the same extra_headers")
+        batch_headers = (
+            (requests[0].provider_kwargs or {}).get("extra_headers") if requests else None
+        )
+        api_version = _api_version(client, {"extra_headers": batch_headers})
         anthropic_requests = []
         for req in requests:
             # Separate system from messages (Anthropic format)
@@ -401,7 +417,12 @@ class AnthropicClient:
 
             # Forward provider_kwargs (e.g. thinking, effort); output_config
             # is deep-merged so the schema survives (#188).
-            _merge_provider_kwargs(params, req.provider_kwargs)
+            request_kwargs = dict(req.provider_kwargs or {})
+            request_kwargs.pop("extra_headers", None)
+            extra_body = request_kwargs.pop("extra_body", None)
+            _merge_provider_kwargs(params, request_kwargs)
+            if isinstance(extra_body, dict):
+                params.update(extra_body)
 
             # Warn only when no temperature reaches the API at all (issue #109).
             if "temperature" not in params:
@@ -415,7 +436,10 @@ class AnthropicClient:
             )
 
         try:
-            batch = await client.messages.batches.create(requests=anthropic_requests)
+            create_kwargs: dict[str, Any] = {"requests": anthropic_requests}
+            if batch_headers:
+                create_kwargs["extra_headers"] = batch_headers
+            batch = await client.messages.batches.create(**create_kwargs)
             logger.info("Anthropic batch submitted: %s (%d requests)", batch.id, len(requests))
             return batch.id
         except Exception as exc:
@@ -603,7 +627,9 @@ def _api_version(client: Any, provider_kwargs: dict[str, Any] | None) -> str | N
     if isinstance(extra_headers, dict):
         for key, value in extra_headers.items():
             if isinstance(key, str) and key.lower() == "anthropic-version":
-                return value if isinstance(value, str) else None
+                if isinstance(value, str):
+                    return value
+                break  # an SDK sentinel (Omit/NotGiven): fall back to the client
     headers = getattr(client, "default_headers", None)
     if isinstance(headers, dict):
         value = headers.get("anthropic-version")
@@ -616,7 +642,8 @@ def _api_version_accepts_temperature(api_version: str | None) -> bool:
     """Whether *api_version* still accepts sampling parameters (#190).
 
     An unreadable version counts as accepting: the model rule and the
-    retry-once fallback in ``complete()`` cover that case.
+    retry-once fallback in ``complete()`` cover that case.  Batches have no
+    fallback: a batch's requests fail at result time, after submission.
     """
     return api_version is None or api_version < _SAMPLING_REMOVED_API_VERSION
 
