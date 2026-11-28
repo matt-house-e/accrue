@@ -31,6 +31,12 @@ class LLMResponse:
     _searched = None
 
 
+def replaces_tools(provider_kwargs: dict[str, Any] | None) -> bool:
+    """True when *provider_kwargs* sets its own ``tools``, so we can't say what was sent."""
+    kwargs = provider_kwargs or {}
+    return "tools" in kwargs or "tools" in (kwargs.get("extra_body") or {})
+
+
 # ---------------------------------------------------------------------------
 # Batch API types
 # ---------------------------------------------------------------------------

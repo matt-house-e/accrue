@@ -77,7 +77,7 @@ Each provider lets the model decide whether to search. When it answers without s
 Step 'research': 12 of 40 grounded rows show no sign of a web search, so those answers may come from the model's own knowledge (row index 0, 3, 7, 8, 11, 12, 15, 20, 22, 23, ...).
 ```
 
-accrue reads this from the search calls in the OpenAI and Anthropic responses, and on Gemini 3 and 4 by asking the API to return its server-side tool calls (this adds no tokens or calls). Where it can't tell, the row isn't counted: Gemini 2.x and the `-latest` names, Vertex AI, google-genai versions without the option, requests that set `tools`, `tool_config` or `http_options` through `provider_kwargs`, and custom clients. Rows read from the cache aren't counted either, and neither is `web_search()`. A search showing up doesn't mean the answer used it.
+accrue reads this from the search calls in the OpenAI and Anthropic responses, and on Gemini 3 and 4 by asking the API to return its server-side tool calls (this adds no tokens or calls). Where it can't tell, the row isn't counted: Gemini 2.x and the `-latest` names, Vertex AI, a custom Gemini base URL, google-genai versions without the option, requests that set `tools`, `tool_config` or `http_options` through `provider_kwargs`, and custom clients. Rows read from the cache aren't counted either, and neither is `web_search()`. A search that failed counts as no search. A search showing up doesn't mean the answer used it.
 
 ### Long searches on Anthropic
 

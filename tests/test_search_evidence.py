@@ -5,6 +5,7 @@ The provider SDKs are optional extras, so stand-ins go in ``sys.modules``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 from types import ModuleType, SimpleNamespace
@@ -133,7 +134,9 @@ async def test_gemini_unknown_models_are_left_alone(genai_types, model):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("key", ["tools", "tool_config", "toolConfig", "http_options"])
+@pytest.mark.parametrize(
+    "key", ["tools", "tool_config", "toolConfig", "http_options", "httpOptions"]
+)
 async def test_gemini_leaves_replaced_settings_alone(genai_types, key):
     client = _gemini([])
     response = await _complete(client, "gemini-3.8-flash", provider_kwargs={key: "mine"})
@@ -158,6 +161,30 @@ async def test_gemini_vertex_is_left_alone(genai_types):
     response = await _complete(client, "gemini-3.8-flash")
     assert "tool_config" not in _sent_config(client)
     assert response._searched is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("base_url", "asked"),
+    [("https://proxy.example", False), ("https://generativelanguage.googleapis.com/", True)],
+)
+async def test_gemini_gateway_is_left_alone(genai_types, base_url, asked):
+    client = _gemini([])
+    client._client._api_client._http_options.base_url = base_url
+    await _complete(client, "gemini-3.8-flash")
+    assert ("tool_config" in _sent_config(client)) is asked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("part", SEARCH_PARTS)
+async def test_gemini_either_tool_part_counts(genai_types, part):
+    assert (await _complete(_gemini([part]), "gemini-3.8-flash"))._searched is True
+
+
+@pytest.mark.asyncio
+async def test_gemini_chunks_alone_count(genai_types):
+    metadata = NS(web_search_queries=None, grounding_chunks=[NS(web=None)])
+    assert (await _complete(_gemini([], metadata), "gemini-2.5-flash"))._searched is True
 
 
 @pytest.mark.asyncio
@@ -262,6 +289,54 @@ async def test_openai(items, expected):
     assert replaced._searched is None
 
 
+@pytest.mark.asyncio
+async def test_extra_body_tools_are_unknown(fake_anthropic):
+    kwargs = {"extra_body": {"tools": []}}
+    client = AnthropicClient(api_key="test")
+    client._client = MagicMock()
+    text = NS(type="text", text="{}", citations=None)
+    client._client.messages.create = AsyncMock(
+        return_value=NS(content=[text], stop_reason="end_turn", usage=None)
+    )
+    response = await _complete(client, "claude-haiku-5-5", provider_kwargs=kwargs)
+    assert response._searched is None
+
+    openai = OpenAIClient(api_key="test")
+    openai._client = MagicMock()
+    openai._client.responses.create = AsyncMock(
+        return_value=NS(output_text="{}", output=[], usage=None, status="completed")
+    )
+    response = await _complete(openai, "gpt-6-luna", provider_kwargs=kwargs)
+    assert response._searched is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("by_usage", [False, True])
+async def test_anthropic_search_in_the_paused_response(fake_anthropic, by_usage):
+    """A paused turn searches in one response and answers in the next."""
+
+    def reply(blocks: list[Any], stop: str, requests: int) -> NS:
+        usage = NS(
+            input_tokens=1,
+            output_tokens=1,
+            cache_creation_input_tokens=0,
+            cache_read_input_tokens=0,
+            server_tool_use=NS(web_search_requests=requests),
+        )
+        return NS(content=blocks, stop_reason=stop, usage=usage)
+
+    blocks = [] if by_usage else [_result([NS(url="https://example.com", title="t")])]
+    client = AnthropicClient(api_key="test")
+    client._client = MagicMock()
+    client._client.messages.create = AsyncMock(
+        side_effect=[
+            reply(blocks, "pause_turn", int(by_usage)),
+            reply([NS(type="text", text="{}", citations=None)], "end_turn", 0),
+        ]
+    )
+    assert (await _complete(client, "claude-haiku-5-5"))._searched is True
+
+
 # -- The step and the pipeline ----------------------------------------------
 
 
@@ -313,7 +388,53 @@ def test_pipeline_warns_once_per_step(monkeypatch, caplog):
     messages = _run_warnings(monkeypatch, caplog, step, 15)
     assert len(messages) == 1
     assert "'research': 14 of 15 grounded rows" in messages[0]
-    assert messages[0].endswith(", ...).")
+    assert messages[0].endswith("(row index 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...).")
+
+
+def test_pipeline_lists_rows_in_order(monkeypatch, caplog):
+    class Slow(_Scripted):
+        async def complete(self, **kwargs: Any) -> LLMResponse:
+            first = '"n": 0' in kwargs["messages"][1]["content"]
+            await asyncio.sleep(0.2 if first else 0)
+            return await super().complete(**kwargs)
+
+    messages = _run_warnings(monkeypatch, caplog, _step(Slow((OK, False))), 3)
+    assert messages[0].endswith("(row index 0, 1, 2).")
+
+
+@pytest.mark.asyncio
+async def test_ungrounded_step_has_no_search_metadata():
+    step = _step(_Scripted((OK, False)), grounding=None)
+    result = await step.run(StepContext(row={}, fields={}, prior_results={}))
+    assert "searched" not in result.metadata
+
+
+class _Custom:
+    """A custom step returning whatever result object it is given."""
+
+    name, fields, depends_on, cache = "custom", ["x"], [], False
+
+    def __init__(self, **result: Any) -> None:
+        self.result = result
+
+    async def run(self, ctx: StepContext) -> Any:
+        return NS(values={"x": 1}, usage=None, **self.result)
+
+
+@pytest.mark.parametrize("grounded", [False, True])
+@pytest.mark.parametrize("result", [{"metadata": None}, {}])
+def test_custom_step_without_metadata_still_succeeds(grounded, result):
+    step = _Custom(**result)
+    if grounded:
+        step._grounding_config = object()
+    out = Pipeline([step]).run([{"n": 0}])
+    assert out.errors == []
+    assert out.data[0]["x"] == 1
+
+
+def test_custom_step_metadata_key_is_ignored(monkeypatch, caplog):
+    step = _Custom(metadata={"searched": False})
+    assert _run_warnings(monkeypatch, caplog, step, 2) == []
 
 
 @pytest.mark.parametrize("searched", [True, None])
