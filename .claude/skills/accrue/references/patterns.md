@@ -211,7 +211,7 @@ Bump `cache_version="v2"` on a FunctionStep when you change its logic, or the ca
 
 ## Documents (PDFs)
 
-Put a `Document`, a file path, bytes, or a list of them in a column and name it in `attachments=`. Accrue sends attachments through Anthropic models only for now. One row per thing you want answers about: a contract and its amendments go on the same row as a list.
+Put a `Document`, a file path, bytes, or a list of them in a column and name it in `attachments=`. Accrue sends them through Anthropic, OpenAI and Gemini models (PDFs only on OpenAI and Gemini), but not through `base_url`. On accrue 1.8.0 and earlier, Anthropic models only. One row per thing you want answers about: a contract and its amendments go on the same row as a list.
 
 ```python
 import pandas as pd

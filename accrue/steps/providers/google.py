@@ -9,7 +9,8 @@ from typing import Any
 
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
-from .base import LLMAPIError, LLMResponse, reject_document_blocks
+from .base import LLMAPIError, LLMResponse, is_json
+from .documents import PDF, check_documents, document_bytes, pdf_problem
 
 logger = logging.getLogger(__name__)
 
@@ -33,11 +34,21 @@ class GoogleClient:
 
     Supports the ``google_search`` grounding tool.  When grounding is active,
     structured outputs (``response_json_schema``) are not sent: Gemini 2.x
-    rejects the combination, and on Gemini 3 (a preview there) live calls
-    returned valid JSON with no grounding metadata, so no sign of a search.
-    The request falls back to JSON mode, where Gemini 3 can also answer
-    without searching and return no sources.
+    rejects the combination, so the request falls back to JSON mode.
+
+    Gemini usually leaves ``grounding_metadata`` (so the sources) out of JSON
+    answers, even when it searched.  On Gemini 3 and 4 the request asks for the
+    server-side tool calls, which show whether a search ran; they carry no
+    source URLs.
+
+    There is no batch path: Gemini steps always run realtime.
+
+    Attributes:
+        max_request_bytes: 50 MB, Gemini's inline limit for PDFs, which accrue
+            checks before sending (:mod:`accrue.steps.providers.limits`).
     """
+
+    max_request_bytes: int | None = 50_000_000
 
     def __init__(
         self,
@@ -63,6 +74,12 @@ class GoogleClient:
             self._client = genai.Client(**kwargs)
         return self._client
 
+    def _document_problem(self, messages: list[dict[str, Any]], model: str) -> str | None:
+        """Why this client cannot send *messages*' documents to *model*, or ``None``."""
+        if _NO_PDF_MODEL.search(model.lower()):
+            return "it does not read documents. Use a Gemini text model"
+        return pdf_problem(messages, "Gemini")
+
     async def complete(
         self,
         messages: list[dict[str, Any]],
@@ -73,7 +90,7 @@ class GoogleClient:
         tools: list[dict[str, Any]] | None = None,
         provider_kwargs: dict[str, Any] | None = None,
     ) -> LLMResponse:
-        reject_document_blocks(messages, "GoogleClient")
+        check_documents(self, messages, model)
         client = self._get_client()
 
         # Convert messages to Gemini format
@@ -83,9 +100,9 @@ class GoogleClient:
             if msg["role"] == "system":
                 system_instruction = msg["content"]
             elif msg["role"] == "user":
-                contents.append({"role": "user", "parts": [{"text": msg["content"]}]})
+                contents.append({"role": "user", "parts": _parts(msg["content"])})
             elif msg["role"] == "assistant":
-                contents.append({"role": "model", "parts": [{"text": msg["content"]}]})
+                contents.append({"role": "model", "parts": _parts(msg["content"])})
 
         try:
             from google.genai import types
@@ -118,6 +135,13 @@ class GoogleClient:
                 elif fmt_type == "json_object":
                     config["response_mime_type"] = "application/json"
 
+            # Only for JSON answers: plain text comes back with its metadata.
+            reports_searches = bool(gemini_tools and response_format) and _can_report_searches(
+                client, model, provider_kwargs, types
+            )
+            if reports_searches:
+                config["tool_config"] = {"include_server_side_tool_invocations": True}
+
             # Merge provider-specific kwargs into config
             if provider_kwargs:
                 config.update(provider_kwargs)
@@ -130,19 +154,73 @@ class GoogleClient:
         except Exception as exc:
             raise _classify_google_exc(exc, model) from exc
 
+        searched = bool(gemini_tools) and _search_ran(response)
+        if reports_searches:
+            _drop_tool_parts(response)
         content = response.text or ""
+
+        # Cut off at max_output_tokens: a parse retry would send the same
+        # request, documents included, only to be cut off again.
+        if response_format and _truncated_at_max_tokens(response) and not is_json(content):
+            raise LLMAPIError(
+                f"Google response for model '{model}' was truncated at "
+                f"max_tokens={max_tokens}; the JSON is incomplete. Raise the step's "
+                f"max_tokens (thinking tokens count towards it).",
+                retryable=False,
+            )
 
         # Extract citations from grounding metadata
         citations = _extract_citations(response) if gemini_tools else []
 
         usage = _usage_from_metadata(response.usage_metadata, model)
 
-        return LLMResponse(content=content, usage=usage, citations=citations)
+        result = LLMResponse(content=content, usage=usage, citations=citations)
+        if searched:
+            result._searched = True
+        elif reports_searches:
+            # Only now does the absence of a search mean anything.
+            result._searched = False
+        return result
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+# Speech and embedding models take text only.
+_NO_PDF_MODEL = re.compile(r"-tts|embedding")
+
+
+def _parts(content: Any) -> list[Any]:
+    """Convert accrue's message content to Gemini parts.
+
+    Document blocks become inline data.  The Gemini API has no filename field
+    for inline data, so a title goes in a text part ahead of its document.
+    """
+    if not isinstance(content, list):
+        return [{"text": content}]
+    parts: list[Any] = []
+    for block in content:
+        kind = block.get("type") if isinstance(block, dict) else None
+        if kind == "document":
+            if block.get("title"):
+                parts.append({"text": f"Document: {block['title']}"})
+            parts.append({"inline_data": {"mime_type": PDF, "data": document_bytes(block)}})
+        elif kind == "text":
+            parts.append({"text": block.get("text", "")})
+        else:
+            parts.append(block)
+    return parts
+
+
+def _truncated_at_max_tokens(response: Any) -> bool:
+    """Whether a Gemini *response* stopped at ``max_output_tokens``."""
+    candidates = getattr(response, "candidates", None)
+    if not isinstance(candidates, (list, tuple)) or not candidates:
+        return False
+    reason = getattr(candidates[0], "finish_reason", None)
+    return getattr(reason, "value", reason) == "MAX_TOKENS"
 
 
 def _usage_from_metadata(meta: Any, model: str) -> UsageInfo | None:
@@ -308,6 +386,59 @@ def _translate_tools(tools: list[dict[str, Any]], types: Any) -> list[Any]:
                 gs_kwargs.update(tool["provider_kwargs"])
             gemini_tools.append(types.Tool(google_search=types.GoogleSearch(**gs_kwargs)))
     return gemini_tools
+
+
+# Model families checked to accept include_server_side_tool_invocations.
+_REPORTS_SEARCHES_RE = re.compile(r"^(models/)?gemini-[34](?![0-9])")
+
+
+def _can_report_searches(
+    client: Any, model: str, provider_kwargs: dict[str, Any] | None, types: Any
+) -> bool:
+    """True when the request may ask Gemini to return its server-side tool calls.
+
+    Left out wherever it could make a working request fail: Vertex AI, older
+    models and SDKs, and requests whose tools or endpoint the caller replaced.
+    """
+    if not _REPORTS_SEARCHES_RE.match(model) or "image" in model:
+        return False
+    if getattr(client, "vertexai", False) is True:
+        return False
+    replaced = {"tools", "tool_config", "toolConfig", "http_options", "httpOptions"}
+    if replaced & set(provider_kwargs or {}):
+        return False
+    fields = getattr(getattr(types, "ToolConfig", None), "model_fields", None)
+    return isinstance(fields, dict) and "include_server_side_tool_invocations" in fields
+
+
+def _search_ran(response: Any) -> bool:
+    """True when the response shows that Google Search ran.
+
+    Either a server-side search call in the content, or grounding metadata
+    with queries or chunks.
+    """
+    candidates = getattr(response, "candidates", None)
+    if not isinstance(candidates, list) or not candidates:
+        return False
+    parts = getattr(getattr(candidates[0], "content", None), "parts", None)
+    for part in parts if isinstance(parts, list) else []:
+        call = getattr(part, "tool_call", None) or getattr(part, "tool_response", None)
+        if "GOOGLE_SEARCH" in str(getattr(call, "tool_type", "")):
+            return True
+    metadata = getattr(candidates[0], "grounding_metadata", None)
+    for name in ("web_search_queries", "grounding_chunks"):
+        found = getattr(metadata, name, None)
+        if isinstance(found, list) and found:
+            return True
+    return False
+
+
+def _drop_tool_parts(response: Any) -> None:
+    """Remove server-side tool parts, so ``response.text`` doesn't warn about them."""
+    for candidate in getattr(response, "candidates", None) or []:
+        parts = getattr(getattr(candidate, "content", None), "parts", None)
+        if isinstance(parts, list):
+            parts[:] = [p for p in parts if not (p.tool_call or p.tool_response)]
 
 
 def _extract_citations(response: Any) -> list[Citation]:

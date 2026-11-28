@@ -22,6 +22,7 @@ from .attachments import normalize_attachments
 from .base import StepContext, StepResult
 from .prompt_builder import PromptParts, build_prompt
 from .providers.base import LLMAPIError, LLMClient, LLMResponse, is_batch_capable
+from .providers.documents import check_documents
 from .providers.limits import client_limit, estimate_request_bytes, oversize_error
 from .providers.openai import OpenAIClient
 from .schema_builder import (
@@ -210,7 +211,7 @@ class LLMStep:
                 :class:`~accrue.steps.attachments.Document`, a file path, raw
                 bytes, or a list of them).  Rendered as provider document
                 blocks ahead of the user text and excluded from
-                ``<row_data>``.  Anthropic only today.  Cache key hashes
+                ``<row_data>``.  Anthropic, OpenAI and Gemini.  Cache key hashes
                 document bytes, not paths.
             run_on_upstream_error: Run this step on a row even when a step
                 it ``depends_on`` ended ``"error"`` or ``"skipped"`` there.
@@ -764,6 +765,7 @@ class LLMStep:
         """
         client = self._resolve_client()
         messages, call_kwargs = self.build_messages(ctx)
+        check_documents(client, messages, self.model, step_name=self.name, row_index=ctx.row_index)
         self._check_request_size(client, messages, call_kwargs)
         temperature = call_kwargs["temperature"]
         max_tokens = call_kwargs["max_tokens"]
@@ -818,6 +820,7 @@ class LLMStep:
             last_parse_error: BaseException | None = None
             content: str = ""
             call_t0 = time.monotonic()
+            searched: list[bool | None] = []
 
             try:
                 # An LLMAPIError from complete() is not caught here; it falls
@@ -847,6 +850,7 @@ class LLMStep:
                             )
                         raise
 
+                    searched.append(getattr(response, "_searched", None))
                     try:
                         result = self.parse_response(response)
                     except (json.JSONDecodeError, ValidationError) as exc:
@@ -899,6 +903,12 @@ class LLMStep:
                     # Enrich metadata with retry info
                     result.metadata["attempts"] = total_attempts
                     result.metadata["api_retries"] = api_attempt
+                    # A parse retry answers from the same conversation, so a
+                    # search in any of its calls counts.  Unknown stays unknown.
+                    if self._grounding_config is not None:
+                        result.metadata["searched"] = (
+                            True if True in searched else None if None in searched else False
+                        )
                     return result
 
                 # All parse retries exhausted

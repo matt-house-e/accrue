@@ -1,0 +1,327 @@
+"""Grounded rows answered without a web search: adapter detection and the step warning.
+
+The provider SDKs are optional extras, so stand-ins go in ``sys.modules``.
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+from types import ModuleType, SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from accrue import LLMStep, Pipeline
+from accrue.steps.base import StepContext
+from accrue.steps.providers.anthropic import AnthropicClient
+from accrue.steps.providers.base import LLMResponse
+from accrue.steps.providers.google import GoogleClient
+from accrue.steps.providers.openai import OpenAIClient
+
+TOOLS = [{"type": "web_search"}]
+FLAG = {"include_server_side_tool_invocations": True}
+NS = SimpleNamespace
+
+
+async def _complete(client: Any, model: str, **kwargs: Any) -> LLMResponse:
+    return await client.complete(
+        messages=[{"role": "user", "content": "q"}],
+        model=model,
+        temperature=0.2,
+        max_tokens=100,
+        **{"response_format": {"type": "json_object"}, "tools": TOOLS, **kwargs},
+    )
+
+
+# -- Google -----------------------------------------------------------------
+
+
+@pytest.fixture
+def genai_types(monkeypatch):
+    """A stand-in google.genai whose ToolConfig knows the option."""
+    types = ModuleType("google.genai.types")
+    types.GenerateContentConfig = lambda **kw: kw
+    types.Tool = lambda **kw: kw
+    types.GoogleSearch = lambda **kw: kw
+    types.ToolConfig = type(
+        "ToolConfig", (), {"model_fields": {"include_server_side_tool_invocations": None}}
+    )
+    genai = ModuleType("google.genai")
+    genai.types = types
+    google = ModuleType("google")
+    google.genai = genai
+    monkeypatch.setitem(sys.modules, "google", google)
+    monkeypatch.setitem(sys.modules, "google.genai", genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", types)
+    return types
+
+
+def _part(**kw: Any) -> NS:
+    return NS(**{"text": None, "tool_call": None, "tool_response": None, **kw})
+
+
+SEARCH_PARTS = [
+    _part(tool_call=NS(tool_type="GOOGLE_SEARCH_WEB")),
+    _part(tool_response=NS(tool_type="GOOGLE_SEARCH_WEB")),
+]
+
+
+def _gemini(parts: list[Any], metadata: Any = None, **client_attrs: Any) -> GoogleClient:
+    client = GoogleClient(api_key="test")
+    client._client = MagicMock(**client_attrs)
+    client._client.aio.models.generate_content = AsyncMock(
+        return_value=NS(
+            text="{}",
+            candidates=[
+                NS(content=NS(parts=[*parts, _part(text="{}")]), grounding_metadata=metadata)
+            ],
+            usage_metadata=None,
+        )
+    )
+    return client
+
+
+def _sent_config(client: GoogleClient) -> dict[str, Any]:
+    return client._client.aio.models.generate_content.call_args.kwargs["config"]
+
+
+@pytest.mark.asyncio
+async def test_gemini_json_answer_without_metadata_shows_its_search(genai_types):
+    """The shape of a live Gemini 3 JSON answer: searched, but no grounding metadata."""
+    client = _gemini(SEARCH_PARTS)
+    response = await _complete(client, "gemini-3.1-flash-lite")
+    assert _sent_config(client)["tool_config"] == FLAG
+    assert response._searched is True
+    assert response.citations == []
+    # Left in, they make the SDK's response.text log a warning of its own.
+    sent = client._client.aio.models.generate_content.return_value
+    assert [p.text for p in sent.candidates[0].content.parts] == ["{}"]
+
+
+@pytest.mark.asyncio
+async def test_gemini_no_search(genai_types):
+    response = await _complete(_gemini([]), "gemini-3.5-flash-lite")
+    assert response._searched is False
+
+
+@pytest.mark.asyncio
+async def test_gemini_other_tool_call_is_not_a_search(genai_types):
+    client = _gemini([_part(tool_call=NS(tool_type="URL_CONTEXT"))])
+    assert (await _complete(client, "gemini-3.8-flash"))._searched is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("model", ["gemini-3.1-pro-preview", "models/gemini-3.8-flash", "gemini-4"])
+async def test_gemini_models_asked_for_tool_calls(genai_types, model):
+    client = _gemini(SEARCH_PARTS)
+    await _complete(client, model)
+    assert _sent_config(client)["tool_config"] == FLAG
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "model",
+    ["gemini-2.5-flash", "gemini-flash-latest", "gemini-30-flash", "gemini-3-pro-image-preview"],
+)
+async def test_gemini_unknown_models_are_left_alone(genai_types, model):
+    client = _gemini([])
+    response = await _complete(client, model)
+    assert "tool_config" not in _sent_config(client)
+    assert response._searched is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["tools", "tool_config", "toolConfig", "http_options"])
+async def test_gemini_leaves_replaced_settings_alone(genai_types, key):
+    client = _gemini([])
+    response = await _complete(client, "gemini-3.8-flash", provider_kwargs={key: "mine"})
+    config = _sent_config(client)
+    assert config[key] == "mine"
+    assert config.get("tool_config") != FLAG
+    assert response._searched is None
+
+
+@pytest.mark.asyncio
+async def test_gemini_old_sdk_is_left_alone(genai_types):
+    genai_types.ToolConfig.model_fields = {}
+    client = _gemini([])
+    response = await _complete(client, "gemini-3.8-flash")
+    assert "tool_config" not in _sent_config(client)
+    assert response._searched is None
+
+
+@pytest.mark.asyncio
+async def test_gemini_vertex_is_left_alone(genai_types):
+    client = _gemini([], vertexai=True)
+    response = await _complete(client, "gemini-3.8-flash")
+    assert "tool_config" not in _sent_config(client)
+    assert response._searched is None
+
+
+@pytest.mark.asyncio
+async def test_gemini_metadata_counts_without_the_option(genai_types):
+    metadata = NS(web_search_queries=["q"], grounding_chunks=None)
+    response = await _complete(_gemini([], metadata), "gemini-2.5-flash")
+    assert response._searched is True
+
+
+@pytest.mark.asyncio
+async def test_gemini_ungrounded_request_unchanged(genai_types):
+    client = _gemini([])
+    response = await _complete(client, "gemini-3.8-flash", tools=None)
+    assert "tool_config" not in _sent_config(client)
+    assert response._searched is None
+
+
+@pytest.mark.asyncio
+async def test_gemini_plain_text_request_unchanged(genai_types):
+    """web_search() gets its metadata without the option."""
+    client = _gemini([], NS(web_search_queries=["q"], grounding_chunks=None))
+    response = await _complete(client, "gemini-3.8-flash", response_format=None)
+    assert "tool_config" not in _sent_config(client)
+    assert response._searched is True
+
+
+def test_real_sdk_knows_the_option():
+    """Guards the option's name against the installed google-genai."""
+    types = pytest.importorskip("google.genai.types")
+    if "include_server_side_tool_invocations" not in types.ToolConfig.model_fields:
+        pytest.skip("google-genai predates the option")
+    config = types.GenerateContentConfig(tool_config=FLAG)
+    assert config.tool_config.include_server_side_tool_invocations is True
+
+
+# -- Anthropic and OpenAI ---------------------------------------------------
+
+
+@pytest.fixture
+def fake_anthropic(monkeypatch):
+    mod = MagicMock()
+    for name in ("APIError", "APITimeoutError", "RateLimitError"):
+        setattr(mod, name, type(name, (Exception,), {}))
+    monkeypatch.setitem(sys.modules, "anthropic", mod)
+
+
+def _result(content: Any) -> NS:
+    return NS(type="web_search_tool_result", content=content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("blocks", "requests", "expected"),
+    [
+        ([_result([NS(url="https://example.com", title="t")])], 1, True),
+        ([_result([])], 1, True),
+        ([], 2, True),  # searched from inside code execution
+        ([_result(NS(type="web_search_tool_result_error"))], 0, False),
+        ([], 0, False),
+        ([], None, False),
+    ],
+)
+async def test_anthropic(fake_anthropic, blocks, requests, expected):
+    server = None if requests is None else NS(web_search_requests=requests)
+    usage = NS(
+        input_tokens=1,
+        output_tokens=1,
+        cache_creation_input_tokens=0,
+        cache_read_input_tokens=0,
+        server_tool_use=server,
+    )
+    text = NS(type="text", text="{}", citations=None)
+    client = AnthropicClient(api_key="test")
+    client._client = MagicMock()
+    client._client.messages.create = AsyncMock(
+        return_value=NS(content=[*blocks, text], stop_reason="end_turn", usage=usage)
+    )
+    assert (await _complete(client, "claude-haiku-5-5"))._searched is expected
+    assert (await _complete(client, "claude-haiku-5-5", tools=None))._searched is None
+    replaced = await _complete(client, "claude-haiku-5-5", provider_kwargs={"tools": []})
+    assert replaced._searched is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("items", "expected"),
+    [
+        ([NS(type="web_search_call", status="completed", action=None)], True),
+        ([NS(type="web_search_call", status="failed", action=None)], False),
+        ([], False),
+    ],
+)
+async def test_openai(items, expected):
+    client = OpenAIClient(api_key="test")
+    client._client = MagicMock()
+    client._client.responses.create = AsyncMock(
+        return_value=NS(output_text="{}", output=items, usage=None, status="completed")
+    )
+    assert (await _complete(client, "gpt-6-luna"))._searched is expected
+    assert (await _complete(client, "gpt-6-luna", tools=None))._searched is None
+    replaced = await _complete(client, "gpt-6-luna", provider_kwargs={"tools": []})
+    assert replaced._searched is None
+
+
+# -- The step and the pipeline ----------------------------------------------
+
+
+class _Scripted:
+    """Replies with the given (content, searched) pairs, then repeats the last."""
+
+    def __init__(self, *replies: tuple[str, bool | None]) -> None:
+        self.replies = list(replies)
+
+    async def complete(self, **kwargs: Any) -> LLMResponse:
+        content, searched = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        response = LLMResponse(content=content)
+        response._searched = searched
+        return response
+
+
+def _step(client: Any, **kwargs: Any) -> LLMStep:
+    return LLMStep("research", fields=["x"], client=client, **{"grounding": True, **kwargs})
+
+
+OK = '{"x": 1}'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("replies", "expected"),
+    [
+        ([(OK, True)], True),
+        ([(OK, False)], False),
+        ([(OK, None)], None),
+        ([("not json", True), (OK, False)], True),
+        ([("not json", None), (OK, False)], None),
+    ],
+)
+async def test_step_metadata(replies, expected):
+    result = await _step(_Scripted(*replies)).run(StepContext(row={}, fields={}, prior_results={}))
+    assert result.metadata["searched"] is expected
+
+
+def _run_warnings(monkeypatch: Any, caplog: Any, step: LLMStep, rows: int) -> list[str]:
+    monkeypatch.setattr(logging.getLogger("accrue"), "propagate", True)
+    with caplog.at_level(logging.WARNING):
+        Pipeline([step]).run([{"n": i} for i in range(rows)])
+    return [m for m in (r.getMessage() for r in caplog.records) if "web search" in m]
+
+
+def test_pipeline_warns_once_per_step(monkeypatch, caplog):
+    step = _step(_Scripted((OK, True), (OK, False)))
+    messages = _run_warnings(monkeypatch, caplog, step, 15)
+    assert len(messages) == 1
+    assert "'research': 14 of 15 grounded rows" in messages[0]
+    assert messages[0].endswith(", ...).")
+
+
+@pytest.mark.parametrize("searched", [True, None])
+def test_pipeline_quiet_when_searched_or_unknown(monkeypatch, caplog, searched):
+    step = _step(_Scripted((OK, searched)))
+    assert _run_warnings(monkeypatch, caplog, step, 5) == []
+
+
+def test_pipeline_quiet_without_grounding(monkeypatch, caplog):
+    step = _step(_Scripted((OK, False)), grounding=None)
+    assert _run_warnings(monkeypatch, caplog, step, 5) == []

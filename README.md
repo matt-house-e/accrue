@@ -131,7 +131,7 @@ With accrue the job is a definition, not a script: your fields, prompts and step
 
 ## More examples
 
-Read PDFs directly. Each row's documents go to the model as files, so there's no text extraction step (Anthropic models only for now):
+Read PDFs directly. Each row's documents go to the model as files, so there's no text extraction step (Anthropic, OpenAI and Gemini models):
 
 ```python
 pipeline = Pipeline([
@@ -211,7 +211,7 @@ Add `--pipeline module:attr` to retry failed rows from the dashboard with one cl
 
 - **Web search.** `grounding=True` uses the provider's own web search (OpenAI, Anthropic, Google) and returns cited sources. `web_search()` runs the search as its own step, so the analysis can use batch pricing and cached research. [Web search guide](docs/guides/web-search.md)
 
-- **Attachments.** `LLMStep(attachments="documents")` sends each row's PDFs to the model as documents, so you don't extract the text first. Cached by file content. Anthropic only for now. [Attachments guide](docs/guides/attachments.md)
+- **Attachments.** `LLMStep(attachments="documents")` sends each row's PDFs to the model as documents, so you don't extract the text first. Cached by file content. Anthropic, OpenAI and Gemini. [Attachments guide](docs/guides/attachments.md)
 
 - **Conditional steps.** `run_if` and `skip_if` decide per row whether a step runs. Skipped rows get defaults and cost nothing. [Conditional steps guide](docs/guides/conditional-steps.md)
 

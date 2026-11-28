@@ -122,7 +122,7 @@ LLMStep(
     skip_if: Callable | None = None,          # mutually exclusive with run_if
     batch: bool = False,                      # provider batch API; not with grounding
     provider_kwargs: dict | None = None,      # merged into the API call; part of the cache key
-    attachments: str | None = None,           # column holding Document / path / bytes / list (Anthropic only)
+    attachments: str | None = None,           # column holding Document / path / bytes / list
     run_on_upstream_error: bool = False,      # run even if a depends_on step failed on this row
 )
 ```
@@ -228,7 +228,7 @@ GroundingConfig(allowed_domains=None, blocked_domains=None,
                 user_location=None, max_searches=None, provider_kwargs=None)
 ```
 
-`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. Google ignores `allowed_domains` and `user_location`, each with a warning. All three take `blocked_domains`; Anthropic rejects `allowed_domains` and `blocked_domains` together. A long Anthropic search that ends in `pause_turn` is resumed up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed.
+`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. Google ignores `allowed_domains` and `user_location`, each with a warning. All three take `blocked_domains`; Anthropic rejects `allowed_domains` and `blocked_domains` together. A long Anthropic search that ends in `pause_turn` is resumed up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed. The model decides whether to search: accrue logs one warning per step when rows were answered without one (OpenAI, Anthropic, Gemini 3 and 4). Gemini usually returns no `sources` with a grounded step even when it searched; use `web_search()` when you need URLs there.
 
 ## Document (attachments)
 
@@ -237,7 +237,7 @@ from accrue import Document
 Document.from_path("contract.pdf")            # or Document(data=b"...", media_type="application/pdf", title=None)
 ```
 
-A step with `attachments="files"` reads that column per row (a `Document`, a path, bytes, or a list of them), sends them as document blocks and leaves the column out of `<row_data>`. Anthropic only. A row missing the column raises `StepError`. The cache key hashes the bytes, not the path.
+A step with `attachments="files"` reads that column per row (a `Document`, a path, bytes, or a list of them), sends them as document blocks and leaves the column out of `<row_data>`. Anthropic, OpenAI (realtime and batch) and Gemini; OpenAI and Gemini take PDFs only, and a `base_url` client takes none. A wrong media type, an empty file or a known text-only model fails the row before any call. A row missing the column raises `StepError`. The cache key hashes the bytes, not the path.
 
 ## Conditional steps
 
