@@ -54,7 +54,7 @@ GoogleClient(api_key=None, http_client=None)
 OpenAIClient(api_key=None, base_url=None, http_client=None)
 ```
 
-Pass one with `LLMStep(..., client=client)`. `http_client` is the SDK's async HTTP client (`httpx2.AsyncClient` for anthropic 2.x and openai 3.x, `httpx.AsyncClient` for older SDKs); with one, pass `api_key` explicitly. Check the installed signatures with `help(AnthropicClient)`.
+Pass one with `LLMStep(..., client=client)`. `http_client` is the SDK's async HTTP client (`httpx2.AsyncClient` with current anthropic, openai and google-genai SDKs, `httpx.AsyncClient` with older ones); with one, pass `api_key` explicitly. Check the installed signatures with `help(AnthropicClient)`.
 
 ### OpenAI-compatible (Ollama, Groq, Together, ...)
 
