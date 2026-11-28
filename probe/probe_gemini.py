@@ -34,10 +34,10 @@ def grounding(resp):
     return len(chunks), len(queries)
 
 
-async def variant(client, types, name, i, **cfg):
+async def variant(client, types, name, i, model=MODEL, **cfg):
     try:
         resp = await client.aio.models.generate_content(
-            model=MODEL,
+            model=model,
             contents=QUESTION,
             config=types.GenerateContentConfig(
                 tools=[types.Tool(google_search=types.GoogleSearch())],
@@ -90,7 +90,7 @@ async def accrue_paths():
         grounding=True,
         max_tokens=800,
     )
-    for i in (1, 2):
+    for i in (1, 2, 3):
         res = await step.run(ctx)
         vals = res.values
         srcs = vals.get("sources") or []
@@ -110,22 +110,27 @@ async def main():
         await accrue_paths()
     except Exception as exc:
         print(f"ACCRUE ERROR {err(exc)}")
-    for i in (1, 2, 3):
-        await variant(client, types, "PLAIN", i)
-    for i in (1, 2, 3):
-        await variant(client, types, "JSONMODE", i, response_mime_type="application/json")
+    names = []
+    async for m in await client.aio.models.list():
+        if m.name and "gemini-3" in m.name:
+            names.append(m.name.removeprefix("models/"))
+    print("MODELS " + " ".join(sorted(names)))
+    others = [n for n in names if "flash" in n and "lite" not in n and "image" not in n]
+    other = sorted(others)[0] if others else None
     ok = []
-    for i in (1, 2, 3):
-        ok.append(
-            await variant(
-                client,
-                types,
-                "STRICT",
-                i,
-                response_mime_type="application/json",
-                response_json_schema=SCHEMA,
+    for model in [m for m in (other,) if m]:
+        for i in (1, 2, 3):
+            ok.append(
+                await variant(
+                    client,
+                    types,
+                    f"STRICT[{model}]",
+                    i,
+                    model=model,
+                    response_mime_type="application/json",
+                    response_json_schema=SCHEMA,
+                )
             )
-        )
     print(f"STRICT RESULT {sum(ok)}/3")
     rc = subprocess.run(
         [

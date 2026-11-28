@@ -32,9 +32,10 @@ class GoogleClient:
     Requires: pip install 'accrue[google]'
 
     Supports the ``google_search`` grounding tool.  When grounding is active,
-    structured outputs (``response_json_schema``) are not sent: Gemini 2.x
-    rejects the combination, and Google's support on Gemini 3+ is a preview
-    not yet checked with a live call.  The request falls back to JSON mode.
+    no JSON output setting is sent: Gemini 2.x rejects a schema with search,
+    and on Gemini 3 a JSON response type (with or without a schema) stops the
+    model searching at all, in live calls.  The prompt asks for JSON instead,
+    and LLMStep parses and validates the text.
     """
 
     def __init__(
@@ -100,19 +101,16 @@ class GoogleClient:
             if gemini_tools:
                 config["tools"] = gemini_tools
 
-            if response_format:
+            # With google_search, send no JSON setting: a JSON response type
+            # stops Gemini 3 from searching (see the class docstring).
+            if response_format and not gemini_tools:
                 fmt_type = response_format.get("type")
                 if fmt_type == "json_schema":
-                    # Structured outputs: extract schema, pass as response_json_schema.
-                    # Not with google_search (see the class docstring).
-                    if not gemini_tools:
-                        inner = response_format.get("json_schema", {})
-                        schema = inner.get("schema", {})
-                        config["response_mime_type"] = "application/json"
-                        if schema:
-                            config["response_json_schema"] = schema
-                    else:
-                        config["response_mime_type"] = "application/json"
+                    inner = response_format.get("json_schema", {})
+                    schema = inner.get("schema", {})
+                    config["response_mime_type"] = "application/json"
+                    if schema:
+                        config["response_json_schema"] = schema
                 elif fmt_type == "json_object":
                     config["response_mime_type"] = "application/json"
 
