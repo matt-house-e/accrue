@@ -751,12 +751,12 @@ def _translate_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # -- allowed_domains → filters.allowed_domains -------------------
         allowed = out.pop("allowed_domains", None)
         if allowed:
-            out.setdefault("filters", {})["allowed_domains"] = allowed
+            out["filters"] = {**(out.get("filters") or {}), "allowed_domains": allowed}
 
         # -- blocked_domains → filters.blocked_domains -------------------
         blocked = out.pop("blocked_domains", None)
         if blocked:
-            out.setdefault("filters", {})["blocked_domains"] = blocked
+            out["filters"] = {**(out.get("filters") or {}), "blocked_domains": blocked}
 
         # -- user_location → {"type": "approximate", ...} ---------------
         location = out.pop("user_location", None)

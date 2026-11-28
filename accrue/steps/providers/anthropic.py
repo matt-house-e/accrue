@@ -843,6 +843,13 @@ def _translate_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     anthropic_tools: list[dict[str, Any]] = []
     for tool in tools:
         if tool.get("type") == "web_search":
+            if tool.get("allowed_domains") and tool.get("blocked_domains"):
+                # The API answers 400 on every row; say why, once per row, no retry.
+                raise LLMAPIError(
+                    "Anthropic web search takes allowed_domains or blocked_domains, "
+                    "not both. Drop one of them from the grounding config.",
+                    retryable=False,
+                )
             server_tool: dict[str, Any] = {
                 "type": "web_search_20250305",
                 "name": "web_search",

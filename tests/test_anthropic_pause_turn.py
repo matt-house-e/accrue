@@ -202,6 +202,53 @@ class TestStrictOutput:
         assert inner.messages.create.await_count == 2
 
 
+class TestRequestState:
+    @pytest.mark.asyncio
+    async def test_temperature_dropped_on_first_call_stays_dropped(self, fake_anthropic):
+        rejection = fake_anthropic.APIError("temperature is not supported for this model")
+        rejection.status_code = 400
+        final = _reply([_text("done")], "end_turn", _usage(1, 1))
+        client, inner = _client(rejection, _paused("https://a.test"), final)
+
+        await client.complete(
+            messages=list(_USER),
+            model="claude-3-5-haiku-latest",
+            temperature=0.2,
+            max_tokens=100,
+            tools=[{"type": "web_search"}],
+        )
+
+        calls = inner.messages.create.await_args_list
+        assert len(calls) == 3
+        assert "temperature" in calls[0].kwargs.get("extra_body", {})
+        assert "temperature" not in (calls[2].kwargs.get("extra_body") or {})
+
+    @pytest.mark.asyncio
+    async def test_strict_cap_hit_with_json_is_kept(self, caplog):
+        last = _reply([_text('{"f1": "x"}')], "pause_turn", _usage(1, 1))
+        client, _ = _client(_paused("https://a.test"), last, max_pause_continuations=1)
+        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
+            result = await _complete(client, response_format=_SCHEMA_FORMAT)
+        assert result.content == '{"f1": "x"}'
+        assert "still paused" in caplog.text
+
+
+class TestBothDomainLists:
+    @pytest.mark.asyncio
+    async def test_grounding_with_both_lists_fails_without_a_request(self):
+        client, inner = _client()
+        step = LLMStep(
+            name="s",
+            fields={"f1": "x"},
+            model="claude-haiku-5-5",
+            client=client,
+            grounding={"allowed_domains": ["sec.gov"], "blocked_domains": ["reddit.com"]},
+        )
+        with pytest.raises(LLMAPIError, match="not both"):
+            await step.run(_ctx())
+        inner.messages.create.assert_not_awaited()
+
+
 class TestEntryPoints:
     @pytest.mark.asyncio
     async def test_llm_step_grounding(self):

@@ -63,11 +63,11 @@ Options a provider doesn't support are ignored, with a warning in the log.
 | `provider_kwargs` | Merged into tool config | Merged into tool config | Merged into tool config |
 | Strict JSON schema | Yes | Yes | No (JSON mode) |
 
-Anthropic takes `allowed_domains` or `blocked_domains`, not both: a request with both lists fails with a 400. OpenAI takes up to 100 of each.
+Anthropic takes `allowed_domains` or `blocked_domains`, not both: accrue fails the row (or `web_search()` at construction) rather than send a request the API rejects. OpenAI takes up to 100 of each.
 
 ### Long searches on Anthropic
 
-A search turn that runs many searches can hit Anthropic's per-request limit on its server-side tool loop. The response then ends with `stop_reason: "pause_turn"`. accrue resumes it: it sends the request again with the paused content appended, up to 5 times. The step's usage and `sources` cover every request, and a strict schema is parsed from the final answer. Change the limit with `AnthropicClient(max_pause_continuations=...)` (`0` turns resuming off). If the turn is still paused at the limit, free text is kept with a warning, and a step with a schema fails once rather than retrying. A lower `max_searches` keeps turns short.
+A search turn that runs many searches can hit Anthropic's per-request limit on its server-side tool loop. The response then ends with `stop_reason: "pause_turn"`. accrue resumes it: it sends the request again with the paused content appended, up to 5 times. The step's usage and `sources` cover every request, and a strict schema is parsed from the final answer. Change the limit with `AnthropicClient(max_pause_continuations=...)` (`0` turns resuming off). If the turn is still paused at the limit, the answer so far is kept with a warning; a step with a schema and no JSON answer yet fails once rather than retrying. An API error on a continuation fails the call, and a retry starts the turn again. A lower `max_searches` keeps turns short.
 
 ### Citations
 
