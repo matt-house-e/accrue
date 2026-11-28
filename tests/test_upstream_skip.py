@@ -881,6 +881,51 @@ class TestCheckpointResume:
         assert healed.row_status.loc[1].tolist() == ["ok", "ok"]
         assert list((tmp_path / "cp").glob("*_checkpoint.json")) == []
 
+    def test_stale_error_under_predicate_skipped_upstream_clears(self, tmp_path: Path):
+        """With a predicate-skipped upstream there is no failure left: the stale
+        dependent error is dropped and the checkpoint is removed."""
+        tracker = Tracker()
+
+        def explode(ctx):
+            if ctx.prior_results.get("value") is None:
+                raise RuntimeError("nothing to verify")
+            return {"checked": "ok"}
+
+        def pipeline(**kw) -> Pipeline:
+            return Pipeline(
+                [
+                    FunctionStep(
+                        "extract",
+                        _extract(tracker),
+                        fields=["value"],
+                        run_if=lambda row, prior: row["idx"] != 1,
+                    ),
+                    FunctionStep(
+                        "verify", explode, fields=["checked"], depends_on=["extract"], **kw
+                    ),
+                ]
+            )
+
+        config = _cp_config(tmp_path)
+        first = pipeline(run_on_upstream_error=True).run(_rows(), config=config)
+        assert first.row_status.loc[1].tolist() == ["skipped", "error"]
+
+        again = pipeline().retry_failed(_rows(), config=config)
+        assert again.row_status.loc[1].tolist() == ["skipped", "skipped"]
+        assert list((tmp_path / "cp").glob("*_checkpoint.json")) == []
+
+    def test_positional_only_callback_is_not_given_the_keyword(self):
+        from accrue.pipeline.pipeline import _accepts_kwarg
+
+        def positional(a, b, c, d, blocked_rows=None, /):
+            pass
+
+        def keyword(a, b, c, d, blocked_rows=None):
+            pass
+
+        assert not _accepts_kwarg(positional, "blocked_rows")
+        assert _accepts_kwarg(keyword, "blocked_rows")
+
     def test_four_argument_step_callback_still_works(self):
         """execute()'s on_step_complete predates blocked_rows; old callbacks keep working."""
         import asyncio
