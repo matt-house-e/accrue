@@ -776,7 +776,7 @@ class FieldSpec(BaseModel):
     default: Any = None                   # Fallback when data is insufficient.
 ```
 
-Use `"default" in spec.model_fields_set` to detect whether `default` was explicitly provided.
+Use `"default" in spec.model_fields_set` to detect whether `default` was explicitly provided. A field with `default` set to `None` explicitly is nullable in the structured-output schema.
 
 ### describe_from_specs
 

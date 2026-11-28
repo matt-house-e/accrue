@@ -28,6 +28,8 @@ from .schema_builder import (
     build_json_schema,
     build_json_schema_from_model,
     build_response_model,
+    default_type_mismatch,
+    is_nullable,
     undescribed_fields,
 )
 
@@ -43,6 +45,10 @@ except ImportError:
     _GoogleClient = None
 
 logger = get_logger(__name__)
+
+# Anthropic's documented cap on union-typed (anyOf / type-array) properties
+# across the strict schemas of one request.
+_ANTHROPIC_MAX_UNION_FIELDS = 16
 
 
 # ---------------------------------------------------------------------------
@@ -278,6 +284,49 @@ class LLMStep:
         # Build and cache structured outputs format (field specs are immutable)
         self._response_format = self._build_response_format()
         self._use_structured_outputs = self._response_format.get("type") == "json_schema"
+        self._warn_anthropic_union_limit()
+        self._warn_unreachable_defaults()
+
+    def _warn_unreachable_defaults(self) -> None:
+        """Warn when a default cannot pass the strict schema, so is never returned."""
+        if not self._use_structured_outputs or self.schema is not EnrichmentResult:
+            return
+        bad = [n for n, s in self._field_specs.items() if default_type_mismatch(s)]
+        if bad:
+            logger.warning(
+                "LLMStep '%s': the default of %s does not fit the field's type, so under "
+                "structured outputs the model must return a value of the type instead and "
+                "the default is never used. Use default None to allow an empty answer.",
+                self.name,
+                ", ".join(bad),
+            )
+
+    def _warn_anthropic_union_limit(self) -> None:
+        """Warn when a strict schema has more nullable fields than Anthropic accepts.
+
+        Each ``default: None`` field is a union (``X | null``) in the schema, and
+        Anthropic refuses a strict schema with more than 16 union-typed
+        properties with a 400 on every row.
+        """
+        if not self._use_structured_outputs or self.schema is not EnrichmentResult:
+            return
+        anthropic = (
+            _AnthropicClient is not None and isinstance(self._client, _AnthropicClient)
+        ) or (self._client is None and self.base_url is None and self.model.startswith("claude-"))
+        if not anthropic:
+            return
+        nullable = [n for n, s in self._field_specs.items() if is_nullable(s)]
+        if len(nullable) > _ANTHROPIC_MAX_UNION_FIELDS:
+            logger.warning(
+                "LLMStep '%s': %d fields set default None, so the strict schema has %d "
+                "nullable (union-typed) properties. Anthropic accepts at most %d per "
+                "request and will reject the schema. Split the fields across steps, "
+                "drop default None on some, or set structured_outputs=False.",
+                self.name,
+                len(nullable),
+                len(nullable),
+                _ANTHROPIC_MAX_UNION_FIELDS,
+            )
 
     @staticmethod
     def _normalize_field_specs(fields: dict[str, str | dict]) -> dict[str, FieldSpec]:
@@ -426,6 +475,7 @@ class LLMStep:
             prior_results=ctx.prior_results or None,
             custom_system_prompt=self._custom_system_prompt,
             system_prompt_header=self._system_prompt_header,
+            structured_outputs=self._use_structured_outputs,
         )
 
     def row_independent_system(
@@ -663,19 +713,18 @@ class LLMStep:
         content = response.content
         parsed = json.loads(_strip_markdown_fences(content))
 
-        # Extract __ internal fields before Pydantic validation (which
-        # rejects them due to extra="forbid").  They bypass schema
-        # validation but are still passed between steps.
-        internal_values = {k: v for k, v in parsed.items() if k.startswith("__")}
-        parsed_clean = {k: v for k, v in parsed.items() if not k.startswith("__")}
-
         if self._use_structured_outputs and self.schema is EnrichmentResult:
+            # The generated schema declares __ internal fields under their real
+            # key (an alias), so they are validated like any other field.
             dynamic_model = build_response_model(self._field_specs)
-            validated = dynamic_model.model_validate(parsed_clean)
+            all_values = dynamic_model.model_validate(parsed).model_dump(by_alias=True)
         else:
-            validated = self.schema.model_validate(parsed_clean)
-        all_values = validated.model_dump()
-        all_values.update(internal_values)
+            # Other schemas know nothing of __ internal fields: pass them
+            # around validation so they still reach downstream steps.
+            internal_values = {k: v for k, v in parsed.items() if k.startswith("__")}
+            parsed_clean = {k: v for k, v in parsed.items() if not k.startswith("__")}
+            all_values = self.schema.model_validate(parsed_clean).model_dump()
+            all_values.update(internal_values)
 
         values = {k: v for k, v in all_values.items() if k in self.fields}
         values = self._apply_defaults(values)

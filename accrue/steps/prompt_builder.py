@@ -31,6 +31,7 @@ import json
 from typing import Any, NamedTuple
 
 from ..schemas.field_spec import FieldSpec
+from .schema_builder import allowed_enum, is_nullable
 
 #: Task instruction closing the user message, before the final reminder.
 TASK_INSTRUCTION = "Analyze the provided data and return the requested fields as JSON."
@@ -56,6 +57,7 @@ def build_prompt(
     prior_results: dict[str, Any] | None = None,
     custom_system_prompt: str | None = None,
     system_prompt_header: str | None = None,
+    structured_outputs: bool = False,
 ) -> PromptParts:
     """Build the system and user messages for an LLM enrichment call.
 
@@ -73,6 +75,9 @@ def build_prompt(
         system_prompt_header: Domain context injected as a ``# Context``
             section between Role and Field Specification Keys. Ignored when
             ``custom_system_prompt`` is set.
+        structured_outputs: True when the response is constrained by a strict
+            JSON schema.  The schema then decides which fields may be null,
+            and the output rules must not ask for a null it forbids.
 
     Returns:
         :class:`PromptParts` with the cacheable ``system`` half and the
@@ -83,7 +88,9 @@ def build_prompt(
     if custom_system_prompt is not None:
         instructions = custom_system_prompt
     else:
-        instructions = _build_instructions(field_specs, field_names, system_prompt_header)
+        instructions = _build_instructions(
+            field_specs, field_names, system_prompt_header, structured_outputs
+        )
 
     # Static half: instructions + field specs. Both derive from step config
     # alone, so this string is identical across every row of the step.
@@ -113,6 +120,7 @@ def _build_instructions(
     field_specs: dict[str, FieldSpec],
     field_names: list[str],
     system_prompt_header: str | None = None,
+    structured_outputs: bool = False,
 ) -> str:
     """Build the Role + Context + Field Specification Keys + Output Rules sections."""
     parts: list[str] = []
@@ -136,7 +144,7 @@ def _build_instructions(
         parts.append(keys_section)
 
     # -- Output Rules
-    parts.append(_build_output_rules(field_specs, field_names))
+    parts.append(_build_output_rules(field_specs, field_names, structured_outputs))
 
     return "\n\n".join(parts)
 
@@ -174,6 +182,7 @@ def _build_keys_section(field_specs: dict[str, FieldSpec]) -> str:
 def _build_output_rules(
     field_specs: dict[str, FieldSpec],
     field_names: list[str],
+    structured_outputs: bool = False,
 ) -> str:
     """Build the Output Rules section with conditional rules."""
     used = _detect_used_keys(field_specs)
@@ -202,6 +211,15 @@ def _build_output_rules(
             "- Only if you genuinely cannot determine a value after "
             "exhausting all available information, you may use the "
             "field's default value as a last resort."
+        )
+        if any(is_nullable(spec) for spec in field_specs.values()):
+            lines.append("- A default of null means: return JSON null for that field.")
+    elif structured_outputs:
+        # The strict schema only allows null where a spec sets default None,
+        # so don't ask for null on other types here.
+        lines.append(
+            "- If you genuinely cannot determine a value for a String field, "
+            'return "Unable to determine".'
         )
     else:
         lines.append(
@@ -234,14 +252,18 @@ def _build_field_specs_xml(field_specs: dict[str, FieldSpec]) -> str:
         if spec.format is not None:
             lines.append(f"  <format>{spec.format}</format>")
         if spec.enum is not None:
-            lines.append(f"  <enum>{', '.join(spec.enum)}</enum>")
+            # The default joins the list, as it does in the schema, so the
+            # "MUST match one of the listed options" rule allows it.
+            lines.append(f"  <enum>{', '.join(allowed_enum(spec))}</enum>")
         if spec.examples is not None:
             for ex in spec.examples:
                 lines.append(f"  <example>{ex}</example>")
         if spec.bad_examples is not None:
             for ex in spec.bad_examples:
                 lines.append(f"  <bad_example>{ex}</bad_example>")
-        if "default" in spec.model_fields_set:
+        if is_nullable(spec):
+            lines.append("  <default>null</default>")
+        elif "default" in spec.model_fields_set:
             lines.append(f"  <default>{spec.default}</default>")
 
         lines.append("</field>")
