@@ -1,0 +1,105 @@
+site_name: Accrue
+site_description: A composable pipeline engine for structured data enrichment using LLMs
+site_url: https://matt-house-e.github.io/accrue/
+repo_url: https://github.com/matt-house-e/accrue
+repo_name: matt-house-e/accrue
+edit_uri: edit/main/docs/
+copyright: MIT licensed
+
+# Build with: pip install -e ".[docs]" && mkdocs build --strict
+# CI (.github/workflows/docs.yml) runs the strict build on PRs and deploys main to GitHub Pages.
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - content.action.view
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  icon:
+    repo: fontawesome/brands/github
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      # GitHub-style heading slugs, so in-page anchors written for GitHub's
+      # renderer (e.g. `#retry_start--retry_end--...`) resolve on the site too.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Installation: getting-started/installation.md
+      - Quickstart: getting-started/quickstart.md
+      - Core concepts: getting-started/core-concepts.md
+      - Claude Code skill: getting-started/claude-code-skill.md
+  - Guides:
+      - Field specifications: guides/field-specifications.md
+      - Configuration: guides/configuration.md
+      - Providers: guides/providers.md
+      - Function steps: guides/function-steps.md
+      - Conditional steps: guides/conditional-steps.md
+      - Caching and checkpointing: guides/caching.md
+      - Batch API: guides/batch-api.md
+      - Web search: guides/web-search.md
+      - Attachments: guides/attachments.md
+      - Plan mode: guides/plan-mode.md
+      - Lifecycle hooks: guides/hooks.md
+      - Error handling: guides/error-handling.md
+      - Run log: guides/run-log.md
+      - Run reports: guides/report.md
+      - Comparing runs: guides/compare.md
+      - Merging runs: guides/merge-runs.md
+  - Cookbook:
+      - Company enrichment: cookbook/company-enrichment.md
+      - Lead scoring: cookbook/lead-scoring.md
+      - Content analysis: cookbook/content-analysis.md
+      - Batch processing: cookbook/batch-processing.md
+  - Reference:
+      - API reference: reference/api.md

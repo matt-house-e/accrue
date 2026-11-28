@@ -9,6 +9,8 @@
   <a href="https://github.com/matt-house-e/accrue/blob/main/LICENSE"><img src="https://img.shields.io/github/license/matt-house-e/accrue" alt="License"></a>
 </p>
 
+<p align="center"><a href="https://matt-house-e.github.io/accrue/"><b>Documentation</b></a></p>
+
 ---
 
 **Define a pipeline. Point it at your data. Get structured results.** Accrue is a Python library for enriching datasets with LLMs. Compose multi-step pipelines, run them across hundreds to tens of thousands of rows, and get validated, structured output back -- with caching, retries, and parallel execution handled for you.
