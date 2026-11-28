@@ -1,226 +1,195 @@
 # Model Selection & Provider Configuration
 
-## Model Comparison for Enrichment
+## Models and prices
 
-> **Last verified: 2026-03-26.** Pricing changes frequently — confirm at [OpenAI](https://openai.com/api/pricing/), [Anthropic](https://docs.anthropic.com/en/docs/about-claude/pricing), [Google](https://ai.google.dev/gemini-api/docs/pricing) before relying on estimates.
+Prices change. Confirm them before quoting a cost: [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [OpenAI](https://openai.com/api/pricing/), [Google](https://ai.google.dev/gemini-api/docs/pricing).
 
-| Model | Provider | Cost (in/out per MTok) | Context | Best For |
-|-------|----------|----------------------|---------|----------|
-| `gpt-4.1-nano` | OpenAI | $0.10 / $0.40 | 1M | Simple classification, tagging |
-| `gpt-4.1-mini` | OpenAI | $0.40 / $1.60 | 1M | **Default for most enrichment** |
-| `gpt-4.1` | OpenAI | $2.00 / $8.00 | 1M | Complex inference, high-quality extraction |
-| `claude-haiku-5-5` | Anthropic | $0.10 / $0.50 | 1M | High-volume structured extraction |
-| `claude-sonnet-4-6` | Anthropic | $3.00 / $15.00 | 1M | Quality + reasoning, adaptive thinking |
-| `claude-opus-4-6` | Anthropic | $5.00 / $25.00 | 1M | Maximum quality, complex analysis |
-| `gemini-2.5-flash` | Google | $0.30 / $2.50 | 1M | Google Search grounding (note: output price includes thinking tokens) |
-| `o4-mini` | OpenAI | $1.10 / $4.40 | 200K | Tasks requiring step-by-step reasoning |
+| Model | Provider | $ per MTok in / out | Best for | Last verified |
+|-------|----------|---------------------|----------|---------------|
+| `claude-haiku-5-5` | Anthropic | $0.10 / $0.50 (prompts up to 100K tokens) | High-volume classification and extraction | 2026-11-28 |
+| `claude-sonnet-5-5` | Anthropic | $2 / $10 | Quality and reasoning | 2026-11-28 |
+| `claude-opus-5-5` | Anthropic | $4 / $20 | Hardest judgement, complex analysis | 2026-11-28 |
+| `gpt-4.1-nano` | OpenAI | $0.10 / $0.40 | Simple classification | 2026-03-26 |
+| `gpt-4.1-mini` | OpenAI | $0.40 / $1.60 | Accrue's default | 2026-03-26 |
+| `gpt-4.1` | OpenAI | $2.00 / $8.00 | Complex inference | 2026-03-26 |
+| `o4-mini` | OpenAI | $1.10 / $4.40 | Step-by-step reasoning (realtime only) | 2026-03-26 |
+| `gemini-2.5-flash` | Google | $0.30 / $2.50 | Google Search grounding | 2026-03-26 |
 
-### Selection Decision Tree
+- Batch APIs (OpenAI, Anthropic) are 50% off both directions.
+- Claude Haiku 5.5 costs more for prompts over 100K tokens ($0.50 / $2.50).
+- Anthropic web search costs $10 per 1,000 searches on top of tokens, and search results count as input tokens.
 
-1. **Is it simple classification/tagging?** → `gpt-4.1-nano` (cheapest)
-2. **Standard enrichment (company research, qualification)?** → `gpt-4.1-mini` (default)
-3. **Needs reasoning or nuance?** → `gpt-4.1` or `claude-sonnet-4-6`
-4. **Needs latest real-time data?** → Any model + `grounding=True`
-5. **High-volume (>10K rows), cost-sensitive?** → `gpt-4.1-nano` or `gemini-2.5-flash`
-6. **Anthropic preferred?** → `claude-haiku-5-5` (volume) or `claude-sonnet-4-6` (quality)
+### Selection
+
+1. Simple classification or tagging → `claude-haiku-5-5` or `gpt-4.1-nano`
+2. Standard enrichment (company research, qualification) → `gpt-4.1-mini` or `claude-haiku-5-5`
+3. Needs reasoning or nuance → `claude-sonnet-5-5` or `gpt-4.1`
+4. The hardest calls, small row counts → `claude-opus-5-5`
+5. PDFs or other documents → a `claude-*` model with `attachments=`
+6. Needs current data → any model + `grounding=True`
 
 ## Provider Setup
 
-### OpenAI (default, no extra install)
+The provider is chosen from the model name, so most steps need no `client=`:
+
+| Model prefix | Client | Install | Key |
+|--------------|--------|---------|-----|
+| `claude-` | `AnthropicClient` | `pip install "accrue[anthropic]"` | `ANTHROPIC_API_KEY` |
+| `gemini-` | `GoogleClient` | `pip install "accrue[google]"` | `GOOGLE_API_KEY` |
+| anything else | `OpenAIClient` | base install | `OPENAI_API_KEY` |
+
+`base_url=` always means an OpenAI-compatible endpoint, whatever the model name. Keys are read from the environment or `.env`.
 
 ```python
-# Set OPENAI_API_KEY in .env (auto-loaded by Accrue)
-LLMStep("analyze", fields={...}, model="gpt-4.1-mini")
+LLMStep("analyze", fields={...}, model="claude-sonnet-5-5")   # AnthropicClient picked for you
 ```
 
-### Anthropic
-
-```bash
-pip install "accrue[anthropic]"
-```
+### Custom clients
 
 ```python
-from accrue.providers import AnthropicClient
-LLMStep("analyze", fields={...}, model="claude-sonnet-4-6", client=AnthropicClient())
+from accrue.providers import AnthropicClient, GoogleClient, OpenAIClient
+
+AnthropicClient(api_key=None, http_client=None, timeout=None)
+GoogleClient(api_key=None, http_client=None)
+OpenAIClient(api_key=None, base_url=None, http_client=None)
 ```
 
-Set `ANTHROPIC_API_KEY` in .env.
+Pass one with `LLMStep(..., client=client)`. `http_client` is the SDK's async HTTP client (`httpx2.AsyncClient` with current anthropic, openai and google-genai SDKs, `httpx.AsyncClient` with older ones); with one, pass `api_key` explicitly. Check the installed signatures with `help(AnthropicClient)`.
 
-**Corporate proxy / custom SSL:** If behind a corporate proxy (e.g., Zscaler) that re-signs HTTPS, pass a custom `httpx` client with the corporate CA bundle. **Always pass `api_key` explicitly** when using a custom `http_client` — the SDK won't auto-read env vars with a custom client:
+### OpenAI-compatible (Ollama, Groq, Together, ...)
 
 ```python
-import os, ssl, httpx
-from dotenv import load_dotenv
-from accrue.providers import AnthropicClient
-
-load_dotenv(override=True)  # Load .env BEFORE constructing clients
-
-ssl_ctx = ssl.create_default_context(cafile="ca-bundle.pem")
-client = AnthropicClient(
-    api_key=os.environ["ANTHROPIC_API_KEY"],
-    http_client=httpx.AsyncClient(verify=ssl_ctx),
-)
-LLMStep("analyze", fields={...}, model="claude-sonnet-4-6", client=client)
+LLMStep("analyze", fields={...}, model="llama3", base_url="http://localhost:11434/v1")
 ```
 
-### Google
+`base_url` uses Chat Completions: no web search, no batch, and `json_object` instead of a strict schema.
 
-```bash
-pip install "accrue[google]"
-```
+## Anthropic (Claude 5.x)
+
+- **Thinking is on by default.** Thinking tokens count against `max_tokens` and are billed as output. Accrue's default `max_tokens` is 4000, which a thinking model can use up before it writes the JSON; accrue then fails the row with a clear "cut off at max_tokens" error. Set `max_tokens=16000` (or more) on Claude steps.
+- **Long outputs need a timeout.** Above about 21,000 `max_tokens` the Anthropic SDK refuses a non-streaming request unless a timeout is set: `client=AnthropicClient(timeout=600)`.
+- **Effort is the main cost control:**
+  ```python
+  LLMStep("classify", fields={...}, model="claude-haiku-5-5",
+          provider_kwargs={"output_config": {"effort": "low"}})
+  ```
+  Levels: `low`, `medium`, `high`, `xhigh`, `max`. Accrue merges this into its own `output_config`, so the strict JSON schema is kept. Lower effort first; turning thinking off is model-specific (Haiku 5.5 accepts `{"thinking": {"type": "disabled"}}` at `high` effort or below, Sonnet 5.5's lowest is `{"thinking": {"type": "between_tools"}}`, Opus 5.5 can't turn it off). Check the [thinking docs](https://platform.claude.com/docs/en/build-with-claude/thinking) before using these.
+- **No temperature.** Claude 5.x rejects `temperature`, and on API version `2026-10-21` (sent by anthropic SDK 2.x) every model does. Accrue only sends it where it is accepted, so leave `temperature` unset on Claude steps.
+- **Prompt caching is automatic.** The system message carries `cache_control`, so rows after the first read the cached prefix. It only works because accrue keeps row data out of the system message; keep `system_prompt_header` row-independent too. Very short system prompts are below the model's minimum cacheable length and aren't cached.
+- **Documents:** `attachments=` works only with Anthropic.
+
+## OpenAI
 
 ```python
-from accrue.providers import GoogleClient
-LLMStep("analyze", fields={...}, model="gemini-2.5-flash", client=GoogleClient())
-```
+# Reasoning models (o-series, gpt-5.x), realtime (Responses API). Not for gpt-4.1.
+provider_kwargs={"reasoning": {"effort": "low"}}
 
-Set `GOOGLE_API_KEY` in .env.
-
-### OpenAI-Compatible (Ollama, Groq, Together, etc.)
-
-```python
-LLMStep("analyze", fields={...}, model="llama3",
-        base_url="http://localhost:11434/v1")
-```
-
-Note: `base_url` switches from Responses API to Chat Completions. No web search. Structured outputs fall back to `json_object`.
-
-## Provider-Specific Features (provider_kwargs)
-
-### OpenAI
-
-```python
-# Reasoning effort (ONLY on reasoning models: o3, o4-mini, gpt-5.x — NOT gpt-4.1)
-provider_kwargs={"reasoning_effort": "medium"}  # low | medium | high
-
-# Disable storage (privacy-sensitive data)
+# Don't store requests (sensitive data)
 provider_kwargs={"store": False}
 ```
 
-### Anthropic
+Accrue doesn't send `temperature` to reasoning models. Keep reasoning models on realtime steps: `batch=True` goes through Chat Completions, which takes different options (`reasoning_effort`), and rows that fall back to realtime would then send the wrong one.
 
-```python
-# Adaptive thinking (Opus 4.6 and Sonnet 4.6 only)
-# Use for complex inference steps; skip for simple extraction
-# IMPORTANT: temperature MUST be set to 1 when thinking is enabled
-provider_kwargs={
-    "thinking": {"type": "adaptive"},
-    "output_config": {"effort": "low"},  # low | medium | high | max (Opus only)
-}
-# When using adaptive thinking, set temperature=1 on the LLMStep
+## Google
 
-# Hide thinking output (faster time-to-first-token, same cost)
-provider_kwargs={
-    "thinking": {"type": "adaptive", "display": "omitted"},
-}
-```
+`provider_kwargs` is merged into the Gemini generation config. Grounding uses Google Search.
 
-**Prompt caching** is automatic in Accrue — `cache_control: {"type": "ephemeral"}` is added to system messages. ~90% savings on repeated system prompt tokens.
+## provider_kwargs in general
 
-Cache thresholds (minimum tokens for caching to activate):
-- Opus 4.6: 4,096 tokens
-- Sonnet 4.6: 2,048 tokens
-- Sonnet 4.5: 1,024 tokens
-
-### Google
-
-No special provider_kwargs currently. Grounding uses Google Search natively.
+Merged into the provider's API call for realtime and batch. **It is part of the cache key**: changing it re-runs the step.
 
 ## Grounding / Web Search
 
-### When to Enable
+### When to enable
 
 | Scenario | Grounding? | Why |
 |----------|-----------|-----|
 | Time-sensitive data (funding, news, headcount) | Yes | Model knowledge has a cutoff |
-| Niche/small companies (<100 employees) | Yes | Model unlikely to know them |
-| Well-known companies (FAANG, unicorns) | No | Model knowledge is sufficient |
-| Classification from provided context | No | No external data needed |
-| Text transformation/extraction | No | Working with existing text |
+| Small or niche companies | Yes | Model unlikely to know them |
+| Well-known companies | No | Model knowledge is enough |
+| Classifying the row's own text | No | No external data needed |
+| Text transformation or extraction | No | Works on existing text |
 | Verifying factual claims | Yes | Ground truth matters |
 
 ### Configuration
 
 ```python
-# Simple: enable defaults
+from accrue import GroundingConfig, LLMStep
+
 LLMStep("research", fields={...}, grounding=True)
 
-# Advanced: restrict to specific domains
 LLMStep("research", fields={...}, grounding=GroundingConfig(
-    allowed_domains=["crunchbase.com", "linkedin.com", "pitchbook.com"],
+    allowed_domains=["crunchbase.com", "sec.gov"],
     max_searches=3,
 ))
 ```
 
-### Provider Behavior
+### Provider behaviour
 
-| Provider | Grounding Implementation | Structured Outputs |
-|----------|------------------------|-------------------|
-| OpenAI | Responses API web search | Works normally |
-| Anthropic | `web_search_20250305` server tool (real web search) | **Disabled** (incompatible with web search tool) |
-| Google | Google Search | **Disabled** (incompatible) |
+| Provider | Implementation | Strict JSON schema |
+|----------|----------------|--------------------|
+| OpenAI | Responses API web search | Kept |
+| Anthropic | Web search server tool | **Off** for the step |
+| Google | Google Search | **Off** for the step |
 
-**All three providers support real web search.** The tradeoff: on Anthropic and Google, enabling grounding disables structured outputs. The LLM returns JSON in a text block instead of structured tool output. Accrue handles parsing, but quality may be slightly lower. Flag this to the user.
+With the schema off, the model returns JSON as text and accrue parses and validates it, but enums aren't enforced by the decoder. For strict output with search, use a `web_search()` FunctionStep (OpenAI search) feeding an ungrounded `LLMStep`, or a grounded step feeding an ungrounded structuring step.
 
-### Citations
-
-When grounding is active, citations are stored in a `sources` field by default:
-
-```python
-LLMStep("research", fields={...}, grounding=True, sources_field="sources")
-# sources_field=None to suppress citations
-```
+Citations go to `sources` (rename with `sources_field=`, or `None` to drop them). Grounding can't be combined with `batch=True`.
 
 ## Batch API
 
-50% cost savings. Available on OpenAI and Anthropic.
+50% cheaper, OpenAI and Anthropic.
 
 ```python
 LLMStep("enrich", fields={...}, batch=True)
 ```
 
-- 24-hour processing window (not for time-critical work)
-- Auto-chunks at 50,000 requests
-- Cache-aware: only uncached rows go to batch
-- Failed batch rows automatically fall back to realtime
-- Configure via `EnrichmentConfig(batch_poll_interval=60, batch_timeout=86400)`
+- Results can take up to 24 hours (`batch_timeout`).
+- Only uncached rows are sent. Requests are split by count (`batch_max_requests`) and by size (`batch_max_bytes`).
+- Rows that fail in the batch fall back to realtime.
+- Google and `base_url` gateways have no batch: the step runs realtime and warns.
 
-### When to Use Batch
+| Rows | Latency OK? | Recommendation |
+|------|------------|----------------|
+| <100 | Any | Realtime |
+| 100-500 | Yes | Consider batch |
+| >500 | Yes | Batch |
+| Any | No | Realtime |
 
-| Row Count | Latency OK? | Recommendation |
-|-----------|------------|---------------|
-| <100 | — | Realtime (batch overhead not worth it) |
-| 100-500 | Yes | Consider batch for cost savings |
-| >500 | Yes | Definitely batch |
-| Any | No, need results fast | Realtime |
+## Cost estimation
 
-## Cost Estimation
+Use `pipeline.plan(data, sample_size=3, config=config)`. It runs the sample rows for real (a small, paid cost), then extrapolates the measured tokens to every row. It reports tokens per step in `plan.estimated_cost.steps`. `prompt_tokens` is only the uncached input: the cached system prompt is in `cache_write_tokens` (charged at 1.25x input) and `cache_read_tokens` (0.1x input; 0.05x on Sonnet 5.5 and Opus 5.5). Price all four:
 
-**Formula:** `rows x avg_input_tokens x input_price + rows x avg_output_tokens x output_price`
+```python
+# $/MTok input, $/MTok output, cache-read multiplier
+PRICES = {"claude-haiku-5-5": (0.10, 0.50, 0.1), "claude-sonnet-5-5": (2.0, 10.0, 0.05)}
 
-**Typical enrichment tokens per row:**
-- Input: ~500 tokens (system prompt + row data + field specs)
-- Output: ~200 tokens (structured JSON response)
-- With grounding: 2-3x input tokens (search results injected)
+plan = pipeline.plan(data, sample_size=3, config=config)
+total = 0.0
+for name, u in plan.estimated_cost.steps.items():
+    price_in, price_out, read_mult = PRICES.get(u.model, (0.0, 0.0, 0.1))
+    total += (
+        u.prompt_tokens * price_in
+        + u.cache_write_tokens * price_in * 1.25
+        + u.cache_read_tokens * price_in * read_mult
+        + u.completion_tokens * price_out
+    ) / 1e6
+print(f"~${total:.2f}")
+```
 
-**Quick estimates for 1000 rows, single step:**
-
-| Model | Est. Cost (realtime) | Est. Cost (batch) |
-|-------|---------------------|-------------------|
-| gpt-4.1-nano | ~$0.10 | ~$0.05 |
-| gpt-4.1-mini | ~$0.50 | ~$0.25 |
-| gpt-4.1 | ~$2.60 | ~$1.30 |
-| claude-haiku-5-5 | ~$0.15 | ~$0.08 |
-| claude-sonnet-4-6 | ~$4.50 | ~$2.25 |
-
-Multiply by number of steps. Gate patterns reduce cost proportionally to the pass-through rate.
+- Thinking tokens are already in `completion_tokens`.
+- Halve batch steps, and estimate them with `batch=False`: `plan()` on a batch step submits a real batch.
+- Scale gated (`run_if` / `skip_if`) steps by the share of rows you expect to pass; `plan()` assumes every row runs them.
+- A repeat `plan()` over cached rows reports zero; pass `EnrichmentConfig(enable_caching=False)` to re-estimate.
+- Add $10 per 1,000 searches for Anthropic grounding.
 
 ## Feature Comparison
 
-| Feature | OpenAI | Anthropic | Google | OpenAI-Compatible |
+| Feature | OpenAI | Anthropic | Google | OpenAI-compatible |
 |---------|--------|-----------|--------|-------------------|
-| Structured outputs | json_schema | Constrained decoding | json_schema | json_object |
-| Grounding / web search | Yes | Yes (citations) | Yes (Google Search) | No |
+| Strict JSON schema | Yes | Yes | Yes | No (`json_object`) |
+| Grounding / web search | Yes | Yes | Yes | No |
 | Batch API | Yes | Yes | No | No |
-| Prompt caching | No | Automatic | No | No |
-| Reasoning / thinking | o3/o4-mini/gpt-5.x | Adaptive thinking | No | Varies |
+| Document attachments | No | Yes | No | No |
+| Prompt caching | Automatic (provider) | Automatic (accrue sets `cache_control`) | No | Varies |
+| Reasoning / thinking | o-series, gpt-5.x | On by default on 5.x | Model-dependent | Varies |

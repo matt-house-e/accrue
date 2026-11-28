@@ -155,7 +155,7 @@ Points worth knowing:
 ```python
 config = EnrichmentConfig(
     enable_checkpointing=True,
-    checkpoint_dir="/tmp/my_checkpoints",  # Default: temp directory
+    checkpoint_dir="/tmp/my_checkpoints",  # Default: ~/.local/state/accrue
     checkpoint_interval=100,                # Save partial progress every 100 rows (default: 0 = disabled)
     auto_resume=True,                       # Default: True
 )

@@ -30,7 +30,7 @@ def test_anthropic_pipeline_batch():
                         "enum": ["Fintech", "SaaS", "E-commerce", "Healthcare", "Other"],
                     },
                 },
-                model="claude-haiku-4-5-20251001",
+                model="claude-haiku-5-5",
                 client=client,
                 batch=True,
             )

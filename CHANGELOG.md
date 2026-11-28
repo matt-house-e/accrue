@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The `/accrue` Claude Code skill and the API reference match the 1.6 API**, including Claude 5.x models, `plan()` cost estimates and checks against the installed package. (#191)
+
 ### Fixed
 - **`GoogleClient(http_client=...)` works.** It passed the client as `http_options={"client": ...}`, which google-genai rejects with a `ValidationError`; it now uses `httpx_async_client`. The `google` extra now needs `google-genai>=1.46.0`, the first release with that option. (#192)
 - **Gemini 5xx and 429 errors are retried.** google-genai's `ServerError` and `ClientError` were classified with no status code, so a 500 or 503 was never retried. They now carry their HTTP status; 408, 429 and 5xx are retryable. (#193)
