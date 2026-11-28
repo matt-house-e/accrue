@@ -54,7 +54,9 @@ class GoogleClient:
             key = self._api_key or os.environ.get("GOOGLE_API_KEY")
             kwargs: dict[str, Any] = {"api_key": key}
             if self._http_client is not None:
-                kwargs["http_options"] = {"client": self._http_client}
+                # google-genai's HttpOptions names the async client
+                # ``httpx_async_client``; ``client`` is rejected (#192).
+                kwargs["http_options"] = {"httpx_async_client": self._http_client}
             self._client = genai.Client(**kwargs)
         return self._client
 
@@ -130,16 +132,7 @@ class GoogleClient:
         # Extract citations from grounding metadata
         citations = _extract_citations(response) if gemini_tools else []
 
-        usage = None
-        if response.usage_metadata:
-            prompt_tokens = response.usage_metadata.prompt_token_count or 0
-            completion_tokens = response.usage_metadata.candidates_token_count or 0
-            usage = UsageInfo(
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                total_tokens=prompt_tokens + completion_tokens,
-                model=model,
-            )
+        usage = _usage_from_metadata(response.usage_metadata, model)
 
         return LLMResponse(content=content, usage=usage, citations=citations)
 
@@ -149,6 +142,48 @@ class GoogleClient:
 # ---------------------------------------------------------------------------
 
 
+def _usage_from_metadata(meta: Any, model: str) -> UsageInfo | None:
+    """Map Gemini ``usage_metadata`` onto :class:`UsageInfo` (#194).
+
+    Gemini's ``prompt_token_count`` already includes cached-content tokens, so
+    they are split out into ``cache_read_tokens`` and ``prompt_tokens`` keeps
+    only the uncached part, the same split the Anthropic adapter reports.
+    Thinking tokens (``thoughts_token_count``) are billed as output, so they
+    count towards ``completion_tokens``; tool-result tokens
+    (``tool_use_prompt_token_count``) are billed as input.
+    """
+    if not meta:
+        return None
+    prompt_total = getattr(meta, "prompt_token_count", None) or 0
+    cached = getattr(meta, "cached_content_token_count", None) or 0
+    tool_use = getattr(meta, "tool_use_prompt_token_count", None) or 0
+    candidates = getattr(meta, "candidates_token_count", None) or 0
+    thoughts = getattr(meta, "thoughts_token_count", None) or 0
+    prompt_tokens = max(prompt_total - cached, 0) + tool_use
+    completion_tokens = candidates + thoughts
+    return UsageInfo(
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        cache_read_tokens=cached,
+        total_tokens=prompt_tokens + completion_tokens + cached,
+        model=model,
+    )
+
+
+def _genai_api_error_class() -> type | None:
+    """Return ``google.genai.errors.APIError``, or ``None`` when unavailable."""
+    try:
+        from google.genai import errors as genai_errors
+    except Exception:  # ImportError, or a stubbed module in tests
+        return None
+    cls = getattr(genai_errors, "APIError", None)
+    return cls if isinstance(cls, type) else None
+
+
+# Leading HTTP status in a google-genai error message: "503 UNAVAILABLE. {...}".
+_LEADING_STATUS_RE = re.compile(r"^\s*([45]\d\d)\b")
+
+
 def _classify_google_exc(exc: Exception, model: str) -> LLMAPIError:
     """Classify a Google SDK exception into a typed LLMAPIError.
 
@@ -156,6 +191,14 @@ def _classify_google_exc(exc: Exception, model: str) -> LLMAPIError:
     substring heuristics (Option B) for unknown exception types or when the
     ``google-api-core`` package is unavailable.
     """
+    # google-genai's own errors (ClientError / ServerError) carry the HTTP
+    # status in ``.code``.  This is what ``client.aio.models`` raises (#193).
+    genai_api_error = _genai_api_error_class()
+    if genai_api_error is not None and isinstance(exc, genai_api_error):
+        code = getattr(exc, "code", None)
+        if isinstance(code, int):
+            return _error_for_status(code, model, exc)
+
     # Option A — typed classification via google.api_core.exceptions
     if _gax_exc is not None:
         if isinstance(exc, _gax_exc.ResourceExhausted):
@@ -164,36 +207,34 @@ def _classify_google_exc(exc: Exception, model: str) -> LLMAPIError:
                 is_rate_limit=True,
                 status_code=429,
             )
-        if isinstance(
-            exc,
-            (
-                _gax_exc.ServiceUnavailable,
-                getattr(_gax_exc, "InternalServerError", type(None)),
-                getattr(_gax_exc, "BadGateway", type(None)),
-            ),
+        for name, code in (
+            ("InternalServerError", 500),
+            ("BadGateway", 502),
+            ("ServiceUnavailable", 503),
         ):
-            return LLMAPIError(
-                f"Google server error for model '{model}': {exc}",
-                status_code=503,
-            )
+            cls = getattr(_gax_exc, name, None)
+            if cls is not None and isinstance(exc, cls):
+                return LLMAPIError(
+                    f"Google server error for model '{model}': {exc}",
+                    status_code=code,
+                )
         if isinstance(exc, _gax_exc.DeadlineExceeded):
             return LLMAPIError(
                 f"Google deadline exceeded for model '{model}': {exc}",
                 retryable=True,
                 status_code=408,
             )
-        if isinstance(
-            exc,
-            (
-                getattr(_gax_exc, "InvalidArgument", type(None)),
-                getattr(_gax_exc, "PermissionDenied", type(None)),
-                getattr(_gax_exc, "NotFound", type(None)),
-            ),
+        for name, code in (
+            ("InvalidArgument", 400),
+            ("PermissionDenied", 403),
+            ("NotFound", 404),
         ):
-            return LLMAPIError(
-                f"Google API error for model '{model}': {exc}",
-                status_code=400,
-            )
+            cls = getattr(_gax_exc, name, None)
+            if cls is not None and isinstance(exc, cls):
+                return LLMAPIError(
+                    f"Google API error for model '{model}': {exc}",
+                    status_code=code,
+                )
 
     # Option B — substring heuristics (fallback for unknown types)
     exc_str = str(exc)
@@ -221,7 +262,36 @@ def _classify_google_exc(exc: Exception, model: str) -> LLMAPIError:
             retryable=True,
             status_code=408,
         )
+    leading = _LEADING_STATUS_RE.match(exc_str)
+    if leading:
+        return _error_for_status(int(leading.group(1)), model, exc)
     return LLMAPIError(f"Google API error for model '{model}': {exc}")
+
+
+def _error_for_status(code: int, model: str, exc: Exception) -> LLMAPIError:
+    """Build an ``LLMAPIError`` from an HTTP status code.
+
+    429 is a rate limit, 408 and 5xx are retryable server-side failures, and
+    any other 4xx is a request problem that retrying will not fix.  The
+    retry decision itself is :attr:`LLMAPIError.retryable`.
+    """
+    if code == 429:
+        return LLMAPIError(
+            f"Google rate limit for model '{model}': {exc}",
+            is_rate_limit=True,
+            status_code=429,
+        )
+    if code >= 500:
+        return LLMAPIError(
+            f"Google server error for model '{model}': {exc}",
+            status_code=code,
+        )
+    if code == 408:
+        return LLMAPIError(
+            f"Google timeout for model '{model}': {exc}",
+            status_code=408,
+        )
+    return LLMAPIError(f"Google API error for model '{model}': {exc}", status_code=code)
 
 
 def _translate_tools(tools: list[dict[str, Any]], types: Any) -> list[Any]:

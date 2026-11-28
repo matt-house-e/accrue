@@ -18,6 +18,7 @@ import io
 import json
 import logging
 import os
+import re
 import time
 from typing import Any
 
@@ -68,6 +69,31 @@ class OpenAIClient:
         self._base_url = base_url
         self._http_client = http_client
         self._client: Any = None
+        # Once per client instance, like the Anthropic adapter (#109, #195).
+        self._warned_temperature_dropped: bool = False
+
+    def _apply_temperature(self, kwargs: dict[str, Any], model: str, temperature: float) -> None:
+        """Set ``temperature`` on *kwargs* unless *model* rejects it (#195).
+
+        OpenAI reasoning models answer an explicit ``temperature`` with a 400
+        ("Unsupported parameter").  For those models the value is dropped and
+        a warning logged once.  ``provider_kwargs={"temperature": ...}`` is
+        merged afterwards, so it still forces the parameter through, e.g. for
+        a GPT-5.1+ model run with ``reasoning={"effort": "none"}``.
+        """
+        if _supports_temperature(model):
+            kwargs["temperature"] = temperature
+            return
+        if temperature == _IMPLICIT_TEMPERATURE or self._warned_temperature_dropped:
+            return
+        logger.warning(
+            "Model '%s' does not accept an explicit temperature; the requested "
+            "temperature=%s was not sent. Pass provider_kwargs={'temperature': ...} "
+            "to force it (e.g. a GPT-5.1+ model with reasoning effort 'none').",
+            model,
+            temperature,
+        )
+        self._warned_temperature_dropped = True
 
     def _get_client(self) -> Any:
         if self._client is None:
@@ -143,9 +169,9 @@ class OpenAIClient:
         kwargs: dict[str, Any] = dict(
             model=model,
             input=input_items,
-            temperature=temperature,
             max_output_tokens=max_tokens,
         )
+        self._apply_temperature(kwargs, model, temperature)
         if instructions:
             kwargs["instructions"] = instructions
 
@@ -164,18 +190,10 @@ class OpenAIClient:
         try:
             response = await client.responses.create(**kwargs)
         except RateLimitError as exc:
-            retry_after = None
-            if hasattr(exc, "response") and exc.response is not None:
-                retry_after_header = exc.response.headers.get("retry-after")
-                if retry_after_header:
-                    try:
-                        retry_after = float(retry_after_header)
-                    except (ValueError, TypeError):
-                        pass
             raise LLMAPIError(
                 f"OpenAI rate limit for model '{model}': {exc}",
                 status_code=429,
-                retry_after=retry_after,
+                retry_after=_retry_after(exc),
                 is_rate_limit=True,
             ) from exc
         except APITimeoutError as exc:
@@ -201,10 +219,12 @@ class OpenAIClient:
         # Extract usage
         usage = None
         if response.usage:
-            usage = UsageInfo(
-                prompt_tokens=response.usage.input_tokens,
-                completion_tokens=response.usage.output_tokens,
-                total_tokens=response.usage.total_tokens,
+            u = response.usage
+            usage = _usage(
+                input_tokens=u.input_tokens,
+                output_tokens=u.output_tokens,
+                total_tokens=u.total_tokens,
+                input_details=getattr(u, "input_tokens_details", None),
                 model=model,
             )
 
@@ -227,9 +247,9 @@ class OpenAIClient:
         kwargs: dict[str, Any] = dict(
             model=model,
             messages=messages,
-            temperature=temperature,
             max_tokens=max_tokens,
         )
+        self._apply_temperature(kwargs, model, temperature)
         if response_format:
             kwargs["response_format"] = response_format
 
@@ -240,18 +260,10 @@ class OpenAIClient:
         try:
             response = await client.chat.completions.create(**kwargs)
         except RateLimitError as exc:
-            retry_after = None
-            if hasattr(exc, "response") and exc.response is not None:
-                retry_after_header = exc.response.headers.get("retry-after")
-                if retry_after_header:
-                    try:
-                        retry_after = float(retry_after_header)
-                    except (ValueError, TypeError):
-                        pass
             raise LLMAPIError(
                 f"OpenAI rate limit for model '{model}': {exc}",
                 status_code=429,
-                retry_after=retry_after,
+                retry_after=_retry_after(exc),
                 is_rate_limit=True,
             ) from exc
         except APITimeoutError as exc:
@@ -271,10 +283,12 @@ class OpenAIClient:
         content = response.choices[0].message.content or ""
         usage = None
         if response.usage:
-            usage = UsageInfo(
-                prompt_tokens=response.usage.prompt_tokens,
-                completion_tokens=response.usage.completion_tokens,
-                total_tokens=response.usage.total_tokens,
+            u = response.usage
+            usage = _usage(
+                input_tokens=u.prompt_tokens,
+                output_tokens=u.completion_tokens,
+                total_tokens=u.total_tokens,
+                input_details=getattr(u, "prompt_tokens_details", None),
                 model=model,
             )
 
@@ -350,9 +364,9 @@ class OpenAIClient:
             body: dict[str, Any] = {
                 "model": req.model,
                 "messages": req.messages,
-                "temperature": req.temperature,
                 "max_tokens": req.max_tokens,
             }
+            self._apply_temperature(body, req.model, req.temperature)
             if req.response_format:
                 body["response_format"] = req.response_format
             # Forward provider_kwargs into batch request body
@@ -525,11 +539,12 @@ class OpenAIClient:
                 if choices:
                     content = choices[0].get("message", {}).get("content", "")
 
-                usage_data = body.get("usage", {})
-                usage = UsageInfo(
-                    prompt_tokens=usage_data.get("prompt_tokens", 0),
-                    completion_tokens=usage_data.get("completion_tokens", 0),
+                usage_data = body.get("usage") or {}
+                usage = _usage(
+                    input_tokens=usage_data.get("prompt_tokens", 0),
+                    output_tokens=usage_data.get("completion_tokens", 0),
                     total_tokens=usage_data.get("total_tokens", 0),
+                    input_details=usage_data.get("prompt_tokens_details"),
                     model=body.get("model", ""),
                 )
                 responses[custom_id] = LLMResponse(content=content, usage=usage)
@@ -566,6 +581,86 @@ class OpenAIClient:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+# OpenAI reasoning models reject an explicit ``temperature`` with a 400
+# ("Unsupported parameter: 'temperature' is not supported with this model"):
+# the o-series (o1, o3, o4-mini, ...) and the GPT-5 family onwards.  The
+# ``-chat`` variants (gpt-5-chat-latest) are non-reasoning and accept it.
+# Matched after any vendor prefix ("openai/o3" on a gateway).  Issue #195.
+_NO_EXPLICIT_TEMPERATURE = re.compile(r"^(?:o\d|gpt-(?:[5-9]|\d{2,}))")
+
+# The value these models use when ``temperature`` is omitted.  Dropping a
+# request for this exact value changes nothing, so it is not worth warning about.
+_IMPLICIT_TEMPERATURE = 1.0
+
+
+def _supports_temperature(model: str) -> bool:
+    """Whether *model* accepts an explicit ``temperature`` parameter.
+
+    Args:
+        model: OpenAI model identifier, optionally vendor-prefixed.
+
+    Returns:
+        ``False`` for OpenAI reasoning models (o-series, GPT-5 and later,
+        except ``-chat`` variants), ``True`` otherwise.
+    """
+    name = model.lower().rsplit("/", 1)[-1]
+    if "-chat" in name:
+        return True
+    return _NO_EXPLICIT_TEMPERATURE.match(name) is None
+
+
+def _retry_after(exc: Any) -> float | None:
+    """Seconds from a ``retry-after`` header on *exc*'s response, if parseable."""
+    response = getattr(exc, "response", None)
+    if response is None:
+        return None
+    header = response.headers.get("retry-after")
+    if not header:
+        return None
+    try:
+        return float(header)
+    except (ValueError, TypeError):
+        return None
+
+
+def _detail(details: Any, name: str) -> int:
+    """An int field from an OpenAI token-details object or dict, else 0."""
+    if details is None:
+        return 0
+    value = details.get(name) if isinstance(details, dict) else getattr(details, name, None)
+    return value if isinstance(value, int) else 0
+
+
+def _usage(
+    *,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    total_tokens: int | None,
+    input_details: Any,
+    model: str,
+) -> UsageInfo:
+    """Build :class:`UsageInfo` from OpenAI token counts (#194).
+
+    OpenAI's input count includes the tokens read from the prompt cache
+    (``cached_tokens``) and, on SDKs that report it, the tokens written to it
+    (``cache_write_tokens``).  Both are split out into ``cache_read_tokens``
+    and ``cache_write_tokens``, so ``prompt_tokens`` is the uncached part: the
+    same split the Anthropic adapter reports.  ``total_tokens`` is unchanged.
+    """
+    input_tokens = input_tokens or 0
+    output_tokens = output_tokens or 0
+    cache_read = min(_detail(input_details, "cached_tokens"), input_tokens)
+    cache_write = min(_detail(input_details, "cache_write_tokens"), input_tokens - cache_read)
+    return UsageInfo(
+        prompt_tokens=input_tokens - cache_read - cache_write,
+        completion_tokens=output_tokens,
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
+        total_tokens=total_tokens or (input_tokens + output_tokens),
+        model=model,
+    )
 
 
 def _translate_response_format(response_format: dict[str, Any]) -> dict[str, Any]:
