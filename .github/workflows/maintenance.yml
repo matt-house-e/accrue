@@ -33,7 +33,7 @@ jobs:
       pull-requests: read
       id-token: write
     steps:
-      # Runs on Matt's Max plan (Claude Code isn't covered by API credit). No token:
+      # Runs on the maintainer's Max plan (Claude Code isn't covered by API credit). No token:
       # warn and skip; never fall back to ANTHROPIC_API_KEY.
       - id: auth
         env:
@@ -113,7 +113,7 @@ jobs:
       pull-requests: write
       id-token: write
     steps:
-      # Runs on Matt's Max plan (Claude Code isn't covered by API credit). No token:
+      # Runs on the maintainer's Max plan (Claude Code isn't covered by API credit). No token:
       # warn and skip; never fall back to ANTHROPIC_API_KEY.
       - id: auth
         env:

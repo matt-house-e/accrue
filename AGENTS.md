@@ -26,7 +26,7 @@ comment `@claude review` there. It is pinned by SHA, not `@v1` (see the file's h
 **Secrets** (Settings, Secrets and variables, Actions):
 
 - `CLAUDE_CODE_OAUTH_TOKEN` for the PR review, the `@claude` bot and maintenance (both jobs). Create it with
-  `claude setup-token` on Matt's Max plan, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN`.
+  `claude setup-token` on the maintainer's Max plan, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN`.
   All run Claude Code, which API credit doesn't cover, so they count against Max usage
   limits instead. Without the token they warn and skip; they never fall back to the API key.
 - `ANTHROPIC_API_KEY` for triage and accrue's own API calls. Triage skips

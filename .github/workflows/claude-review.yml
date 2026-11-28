@@ -42,7 +42,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      # Runs on Matt's Max plan (Claude Code isn't covered by API credit). No token:
+      # Runs on the maintainer's Max plan (Claude Code isn't covered by API credit). No token:
       # warn and skip; never fall back to ANTHROPIC_API_KEY.
       - id: auth
         env:
