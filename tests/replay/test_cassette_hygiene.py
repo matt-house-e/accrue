@@ -59,9 +59,11 @@ def test_cassettes_are_the_only_files_in_their_directory():
     assert others == []
 
 
-@pytest.mark.parametrize("path", sorted(FIXTURE_DIR.iterdir()), ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "path", sorted(p for p in FIXTURE_DIR.rglob("*") if p.is_file()), ids=lambda p: p.name
+)
 def test_fixtures_hold_nothing_private(path):
-    assert scan(path.read_text(encoding="utf-8")) == []
+    assert scan(path.read_text(encoding="utf-8", errors="replace")) == []
 
 
 def test_total_size():

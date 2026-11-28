@@ -63,7 +63,8 @@ total. This is a public repo: prompts and rows are invented, and nothing that id
 an account is stored. `test_cassette_hygiene.py` checks every file.
 
 Each file's `meta` says when, with which SDK and API version, and from which accrue
-commit it was recorded, and how many tokens that took.
+commit it was recorded, and how many tokens that took. The commit is on the recording
+branch, so it is not on `main` after a squash merge.
 
 A 429 or 5xx cannot be provoked on demand, so those responses may be hand-written. They
 carry `"synthetic": true` and are counted in the hygiene test. Nothing else is synthetic.

@@ -16,6 +16,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from accrue import LLMStep
+from accrue.steps.prompt_builder import SOURCES_RULE_GIVEN_ONLY, SOURCES_RULE_KNOWLEDGE
 
 from .conftest import MODE
 from .scenarios import FIELDS, ROWS, anthropic_answer, assert_anthropic_usage, run_step
@@ -252,8 +253,16 @@ class TestPromptCaching:
                 ROWS,
             )
             assert_prefix_is_static(tape.requests, ROWS)
+            for i, request in enumerate(tape.requests):
+                assert header.strip() in request.raw["system"][0]["text"], (
+                    f"request {i}: $.system[0].text, the cached prefix, lacks the static header"
+                )
+                assert header.strip() not in request.raw["messages"][0]["content"], (
+                    f"request {i}: $.messages[0].content repeats the static header, uncached"
+                )
 
         assert_rows_match(run, tape, ROWS)
+        # About the recording itself: the cache was cold, then warm.
         first, *rest = [response["usage"] for response in tape.responses]
         assert first["cache_creation_input_tokens"] > 0
         assert first["cache_read_input_tokens"] == 0
@@ -281,10 +290,13 @@ class TestPrompt:
                 for allowed in (True, False)
             ]
             allowed, restricted = [request.raw for request in tape.requests]
-            assert allowed["system"] != restricted["system"], (
-                "$.system[0].text is the same with outside_knowledge=False"
+            before, after = (body["system"][0]["text"] for body in (allowed, restricted))
+            assert SOURCES_RULE_KNOWLEDGE in before, "$.system[0].text lacks the default rule"
+            assert after == before.replace(SOURCES_RULE_KNOWLEDGE, SOURCES_RULE_GIVEN_ONLY), (
+                "$.system[0].text with outside_knowledge=False must swap that rule alone"
             )
             assert {**allowed, "system": None} == {**restricted, "system": None}
+        assert_prompts(tape, [ROWS[0], ROWS[0]])
         for run, response in zip(runs, tape.responses):
             assert [str(e) for e in run.errors] == []
             answer = anthropic_answer(response)
