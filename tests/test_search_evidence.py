@@ -14,12 +14,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from accrue import LLMStep, Pipeline
+from accrue import EnrichmentConfig, LLMStep, Pipeline
 from accrue.steps.base import StepContext
 from accrue.steps.providers.anthropic import AnthropicClient
-from accrue.steps.providers.base import LLMResponse
+from accrue.steps.providers.base import LLMAPIError, LLMResponse
 from accrue.steps.providers.google import GoogleClient
 from accrue.steps.providers.openai import OpenAIClient
+from accrue.steps.providers.openai import _search_ran as openai_search_ran
 
 TOOLS = [{"type": "web_search"}]
 FLAG = {"include_server_side_tool_invocations": True}
@@ -196,7 +197,7 @@ async def test_gemini_metadata_counts_without_the_option(genai_types):
 
 @pytest.mark.asyncio
 async def test_gemini_ungrounded_request_unchanged(genai_types):
-    client = _gemini([])
+    client = _gemini([], NS(web_search_queries=["q"], grounding_chunks=None))
     response = await _complete(client, "gemini-3.8-flash", tools=None)
     assert "tool_config" not in _sent_config(client)
     assert response._searched is None
@@ -441,6 +442,85 @@ def test_custom_step_metadata_key_is_ignored(monkeypatch, caplog):
 def test_pipeline_quiet_when_searched_or_unknown(monkeypatch, caplog, searched):
     step = _step(_Scripted((OK, searched)))
     assert _run_warnings(monkeypatch, caplog, step, 5) == []
+
+
+def _cited() -> list[Any]:
+    annotation = NS(type="url_citation", url="https://example.com", title="t")
+    return [NS(type="message", content=[NS(annotations=[annotation])])]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("output", "gateway", "expected"),
+    [(_cited(), False, True), (_cited(), True, True), ([], True, None), (None, False, None)],
+)
+async def test_openai_citations_and_gateways(monkeypatch, output, gateway, expected):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    if gateway:
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://gw.example/v1")
+    if output is None:
+        assert openai_search_ran(NS(output=None)) is None
+        return
+    client = OpenAIClient(api_key="test")
+    client._client = MagicMock()
+    client._client.responses.create = AsyncMock(
+        return_value=NS(output_text="{}", output=output, usage=None, status="completed")
+    )
+    assert (await _complete(client, "gpt-6-luna"))._searched is expected
+
+
+@pytest.mark.asyncio
+async def test_anthropic_citations_count(fake_anthropic):
+    cite = NS(
+        type="web_search_result_location", url="https://example.com", title="t", cited_text="c"
+    )
+    client = AnthropicClient(api_key="test")
+    client._client = MagicMock()
+    client._client.messages.create = AsyncMock(
+        return_value=NS(
+            content=[NS(type="text", text="{}", citations=[cite])],
+            stop_reason="end_turn",
+            usage=None,
+        )
+    )
+    assert (await _complete(client, "claude-haiku-5-5"))._searched is True
+
+
+class _Raising(_Scripted):
+    """Like _Scripted, but a None reply raises a retryable API error."""
+
+    async def complete(self, **kwargs: Any) -> LLMResponse:
+        if self.replies[0] is None:
+            self.replies.pop(0)
+            raise LLMAPIError("busy", status_code=503)
+        return await super().complete(**kwargs)
+
+
+@pytest.mark.asyncio
+async def test_api_retry_forgets_the_earlier_conversation():
+    """The messages are rebuilt, so a search before the API error fed nothing."""
+    step = _step(_Raising(("not json", True), None, (OK, False)))
+    config = EnrichmentConfig(retry_base_delay=0)
+    ctx = StepContext(row={}, fields={}, prior_results={}, config=config)
+    assert (await step.run(ctx)).metadata["searched"] is False
+
+
+def test_pipeline_counts_only_known_rows(monkeypatch, caplog):
+    step = _step(_Scripted((OK, None), (OK, True), (OK, False)))
+    messages = _run_warnings(monkeypatch, caplog, step, 5)
+    assert "3 of 4 grounded rows" in messages[0]
+
+
+def test_pipeline_ignores_cached_rows(monkeypatch, caplog, tmp_path):
+    monkeypatch.setattr(logging.getLogger("accrue"), "propagate", True)
+    config = EnrichmentConfig(enable_caching=True, cache_dir=str(tmp_path))
+    step = _step(_Scripted((OK, False)))
+    for expected in (1, 0):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            Pipeline([step]).run([{"n": 1}], config=config)
+        warned = [r for r in caplog.records if "web search" in r.getMessage()]
+        assert len(warned) == expected
 
 
 def test_pipeline_quiet_without_grounding(monkeypatch, caplog):

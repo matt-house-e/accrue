@@ -386,7 +386,7 @@ class AnthropicClient:
             content=content, usage=_sum_usage(responses, model), citations=citations
         )
         if anthropic_tools and not replaces_tools(provider_kwargs):
-            result._searched = _search_ran(responses)
+            result._searched = bool(citations) or _search_ran(responses)
         return result
 
     # -- Batch API ---------------------------------------------------------

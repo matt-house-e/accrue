@@ -36,7 +36,7 @@ class GoogleClient:
     structured outputs (``response_json_schema``) are not sent: Gemini 2.x
     rejects the combination, so the request falls back to JSON mode.
 
-    Gemini usually leaves ``grounding_metadata`` (so the sources) out of JSON
+    Gemini often leaves ``grounding_metadata`` (so the sources) out of JSON
     answers, even when it searched.  On Gemini 3 and 4 the request asks for the
     server-side tool calls, which show whether a search ran; they carry no
     source URLs.
