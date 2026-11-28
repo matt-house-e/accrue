@@ -72,7 +72,7 @@ A model that has no way to say "not stated" will invent something, and an invent
 | `enum` | Add a member: `"Unknown"`, `"Not stated"`, or `"Other"` for things outside the list |
 | Free text (`String`) | Say "or `unknown` if it is not stated" and set `"default": None`; accrue turns that phrase into an empty cell |
 | `List[String]` | An empty list |
-| `Number`, `Boolean`, `Date` | In accrue 1.6.0 and earlier, field specs alone can't do it: the schema demands a value, so a listing with no price still gets a number. Use a Pydantic model with `float \| None` as `schema=` (below), which works on every version. Later releases also accept `"default": None` on the spec |
+| `Number`, `Boolean`, `Date` | In accrue 1.7.0 and earlier, field specs alone can't do it: the schema demands a value, so a listing with no price still gets a number. Use a Pydantic model with `float \| None` as `schema=` (below), which works on every version. Later releases also accept `"default": None` on the spec |
 
 ```python
 from pydantic import BaseModel

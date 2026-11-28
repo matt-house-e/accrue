@@ -18,9 +18,9 @@ class GroundingConfig(BaseModel):
       - ``allowed_domains``: OpenAI ``filters.allowed_domains``,
         Anthropic ``allowed_domains``.  Google does not support allow-listing
         (a warning is logged if set).
-      - ``blocked_domains``: Anthropic ``blocked_domains``,
-        Google ``exclude_domains``.  OpenAI does not support block-listing
-        (a warning is logged if set).
+      - ``blocked_domains``: OpenAI ``filters.blocked_domains``,
+        Anthropic ``blocked_domains``, Google ``exclude_domains``.
+        Anthropic rejects a request that sets both lists (400).
       - ``user_location``: All three providers support approximate location.
       - ``max_searches``: Anthropic ``max_uses``.  Other providers ignore.
 

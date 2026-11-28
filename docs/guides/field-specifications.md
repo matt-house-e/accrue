@@ -6,11 +6,13 @@ Accrue uses a 7-key field specification system to tell the LLM exactly what to e
 
 ### Shorthand list
 
-Pass a list of field names when prompts come from an external source (CSV column headers, a separate field spec file, etc.):
+Pass a list of field names when the names say enough, or when your own `system_prompt` carries the instructions:
 
 ```python
 LLMStep("classify", fields=["industry", "employee_count"], model="gpt-6-luna")
 ```
+
+The generated prompt names these fields as the keys to return, but gives no per-field instruction. For specs kept in a CSV, load them as a dict with `accrue.data.load_fields()` and pass that instead.
 
 ### Inline dict
 
@@ -118,6 +120,25 @@ Set `default` to `None` explicitly if you want missing data to appear as `None` 
     "format": "YYYY-MM-DD",
     "default": None,
 }
+```
+
+`default: None` also makes the field nullable in the structured-output schema (`"anyOf": [{"type": "string"}, {"type": "null"}]`, still required), and the prompt tells the model it may return null for it. This works for every type, enums included. Without it, a strict schema makes the model return a value of the declared type even when the data has none.
+
+On an enum field, a string default that is not in the list is added to the allowed values, last, in both the schema and the prompt. So `"enum": ["Low", "Medium", "High"], "default": "Unknown"` lets the model answer "Unknown". Values are compared exactly: a default that differs from a member only in case (`"low"` next to `"Low"`) is added as a separate value.
+
+On other types, a default must fit the type to be returned under structured outputs: `"type": "Number", "default": 0` works, but `"default": "N/A"` on a Number can never pass the schema, and Accrue warns when the step is built. Use `default: None` when an empty answer must be possible.
+
+Anthropic accepts at most 16 nullable (union-typed) properties per request. Accrue warns when a Claude step has more `default: None` fields than that; split them across steps or set `structured_outputs=False`.
+
+## Internal fields
+
+A field whose name starts with `__` is internal: it is passed to later steps through `prior_results` and left out of the final output. An `LLMStep` can produce one like any other field, and it is part of the structured-output schema under its own name:
+
+```python
+LLMStep("company_research", fields={
+    "__company_context": "Company background: products, market position. 2-3 paragraphs.",
+    "company_size": {"prompt": "Size category", "enum": ["SMB", "Mid-Market", "Enterprise"]},
+})
 ```
 
 ## Full example
@@ -255,6 +276,6 @@ Note: `system_prompt_header` is ignored when `system_prompt` is set.
 ## Gotchas
 
 - Field specs are validated at construction time. A typo like `"typ": "Number"` raises immediately (thanks to `extra="forbid"` on the FieldSpec model).
-- The `default` key only triggers on LLM refusals (e.g., "N/A", "Unable to determine"). If the LLM returns an actual value, `default` is not applied.
+- The `default` key only triggers on LLM refusals (e.g., "N/A", "Unable to determine") and on null. If the LLM returns an actual value, `default` is not applied.
 - With grounding, structured outputs (`json_schema`) stay on for OpenAI and Anthropic. Google falls back to JSON mode.
 - When using list fields (`["field1", "field2"]`), Accrue cannot auto-generate `json_schema` because there are no specs to derive a schema from. Use dict fields for structured outputs.

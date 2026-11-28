@@ -137,7 +137,7 @@ LLMStep(
 
 With dict field specs, OpenAI, Anthropic and Gemini get a strict JSON schema built from the specs (enums enforced by the decoder). `list[str]` fields, `base_url` gateways and unknown clients get `json_object`. Grounding on Google turns the strict schema off for that step (accrue still validates the parsed answer, so an off-list enum value is retried and then fails the row); OpenAI and Anthropic keep it.
 
-In accrue 1.6.0 and earlier, every field in the generated schema is required and not nullable (later releases make a field with `"default": None` nullable and put `__` fields in the schema): `String` is a string, `Number` a number, an `enum` one of its members. A model cannot return null for them, whatever the prompt says. For a value that may be absent, use a custom `schema=` with `X | None` (next section), an enum member such as `"Unknown"`, or for free text a refusal phrase plus `"default": None` (see [FieldSpec](#fieldspec)). `__` internal fields are left out of the generated schema, so an `LLMStep` that must write one needs `structured_outputs=False`.
+In accrue 1.7.0 and earlier, every field in the generated schema is required and not nullable (later releases make a field with `"default": None` nullable and put `__` fields in the schema): `String` is a string, `Number` a number, an `enum` one of its members. A model cannot return null for them, whatever the prompt says. For a value that may be absent, use a custom `schema=` with `X | None` (next section), an enum member such as `"Unknown"`, or for free text a refusal phrase plus `"default": None` (see [FieldSpec](#fieldspec)). `__` internal fields are left out of the generated schema, so an `LLMStep` that must write one needs `structured_outputs=False`.
 
 ### Custom `schema=`
 
@@ -228,7 +228,7 @@ GroundingConfig(allowed_domains=None, blocked_domains=None,
                 user_location=None, max_searches=None, provider_kwargs=None)
 ```
 
-`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. OpenAI ignores `blocked_domains` and Google ignores `allowed_domains` and `user_location`, each with a warning.
+`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. Google ignores `allowed_domains` and `user_location`, each with a warning. All three take `blocked_domains`; Anthropic rejects `allowed_domains` and `blocked_domains` together. A long Anthropic search that ends in `pause_turn` is resumed up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed.
 
 ## Document (attachments)
 
@@ -259,7 +259,7 @@ LLMStep("deep_dive", fields={...}, depends_on=["classify"],
 ```python
 web_search(query: str, *, model=None, search_context_size="medium",
            api_key=None, include_sources=True, user_location=None,
-           allowed_domains=None, tool_type="web_search", client=None,
+           allowed_domains=None, blocked_domains=None, tool_type="web_search", client=None,
            max_searches=None, max_tokens=8192, provider_kwargs=None)
 ```
 
@@ -270,7 +270,7 @@ FunctionStep("research", fn=web_search("Recent news about {company}", model="cla
              fields=["__web_context", "sources"])
 ```
 
-`search_context_size` and `tool_type` are OpenAI only, `max_searches` Anthropic only; Google ignores `allowed_domains` and `user_location`. Each warns once. Rate limits and 5xx are retried twice; then it logs a warning and returns empty context.
+`search_context_size` and `tool_type` are OpenAI only, `max_searches` Anthropic only; Google ignores `allowed_domains` and `user_location`. Anthropic takes `allowed_domains` or `blocked_domains`, not both. Each warns once. Rate limits and 5xx are retried twice; then it logs a warning and returns empty context.
 
 ## Hooks
 

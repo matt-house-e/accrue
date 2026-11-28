@@ -8,16 +8,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Behaviour changes
-- `LLMStep`'s default model is `gpt-6-luna`, because `gpt-4.1-mini` shuts down on 2027-01-14. It's cheaper, but it's a reasoning model, so outputs can differ and steps without `model=` re-run once. Pass `model="gpt-4.1-mini"` to keep the old one until then. (#207)
+- A field with `default: None` is nullable in the structured-output schema, so the model can return null when the data has none. Steps with such fields, or with `__` internal fields, have a new schema and re-run once. (#216)
+- An enum field's string default that isn't in its list is now an allowed value in the schema and the prompt's `<enum>` listing, so `enum: [Low, High], default: "Unknown"` can return "Unknown". Such steps have a new schema and re-run once. (#216)
+- Under structured outputs the generated prompt no longer asks for null on non-String fields the schema does not allow to be null, and shows a `None` default as `null`. (#216)
 
-### Added
-- `web_search()` runs on Anthropic, OpenAI or Google, picked from the model name, with new `max_searches`, `max_tokens` and `provider_kwargs` parameters. (#201)
+### Fixed
+- A `default: None` field can come back as `None` under structured outputs. It used to be forced to a value of its type, or fail the row if the model sent null. (#216)
+- `__` internal fields on an `LLMStep` are in the structured-output schema. They were left out, so a strict decoder could not return them and later steps got nothing. (#216)
+- `LLMStep` warns at construction when a default can't pass the strict schema, such as `type: Number, default: "N/A"`. (#216)
+- `LLMStep` warns when a Claude step has more than 16 `default: None` fields, Anthropic's limit on nullable properties. (#216)
+- `LLMStep` with list-form `fields` names those fields in the prompt as the keys to return. The prompt used to list no keys at all. Cached results are kept: run `pipeline.clear_cache(step=...)` to redo rows answered with the old prompt. (#216)
 
 ### Changed
 - The `/accrue` skill is rewritten: it adjusts to the request, shows how to leave a cell empty for each field type, enriches distinct rows once, and can attach evidence to answers that will be checked. (#218)
 - The skill installs outside this repo: `/plugin install accrue --marketplace matt-house-e/accrue` in Claude Code, or `npx skills add matt-house-e/accrue --skill accrue` for any agent. (#218)
-- `web_search()` defaults to `gpt-6-luna`. (#201)
-- Grounding on Anthropic keeps the strict JSON schema. (#201)
+
+## [1.7.0] - 2026-11-28
+
+`gpt-6-luna` is the default model ahead of the `gpt-4.1-mini` shutdown, `web_search()` runs on Anthropic, OpenAI or Google, and a round of adapter fixes.
+
+### Behaviour changes
+- `LLMStep`'s default model is `gpt-6-luna`, because `gpt-4.1-mini` shuts down on 2027-01-14. It's cheaper, but it's a reasoning model, so outputs can differ and steps without `model=` re-run once. Pass `model="gpt-4.1-mini"` to keep the old one until then. (#207)
+- `web_search()` picks its provider from the model name, and its default model is `gpt-6-luna`, not `gpt-4.1-mini`. Pass `model="gpt-4.1-mini"` to keep the old one until 2027-01-14. (#201)
+- Grounding on Anthropic keeps the strict JSON schema, which used to be dropped with a warning. There are no inline citations then, so `sources` come from the search results. (#201)
+
+### Added
+- `web_search()` runs on Anthropic, OpenAI or Google, picked from the model name, with new `max_searches`, `max_tokens` and `provider_kwargs` parameters. (#201)
+- A paused Anthropic search turn (`pause_turn`) is resumed, up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed. (#213)
+- OpenAI web search takes `blocked_domains`, and `web_search()` has a `blocked_domains` parameter. (#213)
+
+### Changed
 - A cut-off Anthropic answer with no schema is kept with a warning instead of failing the row. (#201)
 - Exact prices live in one place, the `/accrue` skill's price table, and are re-checked monthly. (#207)
 - The `/accrue` skill and the API reference match the 1.6 API. (#191, #202)

@@ -115,14 +115,14 @@ If any of the three fails on a row, `synthesize` is skipped on that row (see [Fa
 
 ## Chain Pattern (Internal Fields)
 
-`__` fields pass context to later steps and are dropped from the output. They work from a `FunctionStep` (as `web_search()` does below). In accrue 1.6.0 and earlier, an `LLMStep`'s strict JSON schema is built without them and allows no extra keys, so set `structured_outputs=False` on a step that must write one, or give the field an ordinary name and drop the column afterwards. Later releases include them in the schema. Check the first sample row: if the next step's answers ignore the context, this is why.
+`__` fields pass context to later steps and are dropped from the output. They work from a `FunctionStep` (as `web_search()` does below). In accrue 1.7.0 and earlier, an `LLMStep`'s strict JSON schema is built without them and allows no extra keys, so set `structured_outputs=False` on a step that must write one, or give the field an ordinary name and drop the column afterwards. Later releases include them in the schema. Check the first sample row: if the next step's answers ignore the context, this is why.
 
 ```python
 pipeline = Pipeline([
     LLMStep("company_research", fields={
         "__company_context": "Company background: products, market position, recent developments. 2-3 paragraphs.",
         "company_size": {"prompt": "Size category", "enum": ["Startup", "SMB", "Mid-Market", "Enterprise", "Unknown"]},
-    }, grounding=True, structured_outputs=False),   # needed for the __ field on accrue 1.6.0 and earlier
+    }, grounding=True, structured_outputs=False),   # needed for the __ field on accrue 1.7.0 and earlier
     LLMStep("person_research", fields={
         "role_fit": {"prompt": "Relevance of this person's role to our product, given the company context",
                      "enum": ["High", "Medium", "Low"]},

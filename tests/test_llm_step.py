@@ -298,6 +298,23 @@ class TestLLMStepMessageBuilding:
         assert "# Context" in parts.system
         assert "Analyzing European markets." in parts.system
 
+    def test_list_fields_named_as_required_keys(self):
+        # List-form fields have no specs, but the prompt must still name them.
+        step = LLMStep(name="llm", fields=["industry", "employee_count"])
+        parts = step._build_prompt(_make_ctx())
+
+        assert "Top-level keys MUST be exactly: industry, employee_count" in parts.system
+        assert "Return ONLY the JSON object with keys: industry, employee_count." in parts.user
+        # No specs, so no section describing spec keys
+        assert "# Field Specification Keys" not in parts.system
+
+    def test_list_fields_named_in_reminder_with_custom_system_prompt(self):
+        step = LLMStep(name="llm", fields=["sentiment", "confidence"], system_prompt="Custom.")
+        parts = step._build_prompt(_make_ctx())
+
+        assert parts.system.startswith("Custom.")
+        assert "Return ONLY the JSON object with keys: sentiment, confidence." in parts.user
+
     def test_dynamic_prompt_describes_used_keys_only(self):
         step = LLMStep(
             name="llm",

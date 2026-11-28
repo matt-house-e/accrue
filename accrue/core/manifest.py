@@ -318,7 +318,12 @@ def _introspect_field(step: Any, field_name: str) -> tuple[str, list[str] | None
 
 def _spec_to_type(spec: Any) -> tuple[str, list[str] | None, str | None]:
     """``(type, enum, description)`` as an inline :class:`FieldSpec` declares it."""
-    spec_enum = getattr(spec, "enum", None)
+    # Late import: accrue.steps imports accrue.core.
+    from ..schemas.field_spec import FieldSpec  # noqa: PLC0415
+    from ..steps.schema_builder import allowed_enum  # noqa: PLC0415
+
+    # The enum the schema allows, which includes a non-member string default.
+    spec_enum = allowed_enum(spec) if isinstance(spec, FieldSpec) else getattr(spec, "enum", None)
     description = getattr(spec, "prompt", None)
     if spec_enum:
         return "enum", list(spec_enum), description
