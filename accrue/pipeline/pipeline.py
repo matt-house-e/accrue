@@ -241,7 +241,13 @@ def _merge_results_into_df(
         new_series = _result_column(new_cols[col], df.index)
         if col in df_out.columns and not overwrite_fields:
             existing = df_out[col]
-            keep = pd.Series([_has_value(v) for v in existing], index=df.index, dtype=bool)
+            if existing.dtype == object:
+                # Object cells can hold arrays or lists, which the vectorised
+                # comparison cannot; _has_value() is the reference rule.
+                keep = pd.Series([_has_value(v) for v in existing], index=df.index, dtype=bool)
+            else:
+                # Typed columns: the vectorised form of _has_value().
+                keep = (existing.notna() & (existing != "")).fillna(False).astype(bool)
             df_out[col] = existing.where(keep, other=new_series)
         else:
             df_out[col] = new_series

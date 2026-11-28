@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -352,7 +353,9 @@ class TestHasValue:
     def test_unset_values(self, value):
         assert _has_value(value) is False
 
-    @pytest.mark.parametrize("value", ["x", " ", 0, 0.0, False, [], {}, ["a"], {"k": 1}])
+    @pytest.mark.parametrize(
+        "value", ["x", " ", 0, 0.0, False, [], {}, ["a"], {"k": 1}, np.array([1, 2]), np.str_("a")]
+    )
     def test_set_values(self, value):
         assert _has_value(value) is True
 
@@ -376,6 +379,33 @@ class TestMergeResultsIntoRows:
         )
         assert out == [{"x": 1, "s": "v"}]
         assert rows == [{"x": 1}]
+
+    @pytest.mark.parametrize("overwrite", [False, True])
+    def test_typed_columns_match_list_merge(self, overwrite):
+        """Typed (non-object) columns take the vectorised mask; it must agree."""
+        df = pd.DataFrame(
+            {
+                "s": pd.array(["kept", None, ""], dtype="string"),
+                "i": pd.array([0, None, 2], dtype="Int64"),
+                "x": [1.5, float("nan"), 0.0],
+            }
+        )
+        accumulated = [{"s": "n", "i": 9, "x": 9.0}] * 3
+        df_out = _merge_results_into_df(df, accumulated, overwrite_fields=overwrite)
+        rows = df.astype(object).where(pd.notna(df), None).to_dict("records")
+        list_out = _merge_results_into_rows(rows, accumulated, overwrite_fields=overwrite)
+        df_records = df_out.astype(object).where(pd.notna(df_out), None).to_dict("records")
+        assert df_records == list_out
+        if not overwrite:
+            assert list_out[0] == {"s": "kept", "i": 0, "x": 1.5}
+            assert list_out[1] == {"s": "n", "i": 9, "x": 9.0}
+            assert list_out[2]["s"] == "n"
+
+    def test_object_cell_holding_array_is_kept(self):
+        df = pd.DataFrame({"f": [np.array([1, 2]), None]}, dtype=object)
+        out = _merge_results_into_df(df, [{"f": "n"}, {"f": "n"}], overwrite_fields=False)
+        assert list(out["f"].iloc[0]) == [1, 2]
+        assert out["f"].iloc[1] == "n"
 
     @pytest.mark.parametrize("overwrite", [False, True])
     def test_matches_dataframe_merge(self, overwrite):

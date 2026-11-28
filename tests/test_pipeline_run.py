@@ -351,11 +351,16 @@ class TestPipelineRunAttachments:
 # -- overwrite_fields parity across containers (#148) ------------------------
 
 
-def _fill_pipeline(failing: set[int] | None = None) -> Pipeline:
-    """One step writing ``f``; raises for rows whose ``idx`` is in ``failing``."""
+def _fill_pipeline(failing: set[int] | None = None, calls: list[int] | None = None) -> Pipeline:
+    """One step writing ``f``; raises for rows whose ``idx`` is in ``failing``.
+
+    Each invocation's row ``idx`` is appended to ``calls`` when given.
+    """
     failing = failing if failing is not None else set()
 
     def fill(ctx):
+        if calls is not None:
+            calls.append(ctx.row["idx"])
         if ctx.row["idx"] in failing:
             raise ValueError("boom")
         return {"f": "new_val"}
@@ -476,19 +481,25 @@ class TestOverwriteFieldsParity:
             enable_progress_bar=False,
         )
         failing = {3}
-        pipeline = _fill_pipeline(failing)
+        calls: list[int] = []
+        pipeline = _fill_pipeline(failing, calls)
         expected_ok = ["existing", "new_val", "new_val"] if not overwrite else ["new_val"] * 3
 
         first = pipeline.run(_as_container(_overwrite_rows(), container), config=config)
+        assert sorted(calls) == [0, 1, 2, 3]
+        calls.clear()
         assert _f_values(first.data) == expected_ok + [None if overwrite else "also_existing"]
 
         # Auto-resume: the failed cell is still failing, so the checkpoint is
         # kept and the prior results are seeded from it.
         resumed = pipeline.run(_as_container(_overwrite_rows(), container), config=config)
+        assert calls == [3], "resume should re-run only the failed cell"
+        calls.clear()
         assert _f_values(resumed.data) == expected_ok + [None if overwrite else "also_existing"]
 
         # Heal it: retry_failed re-runs only the failed cell.
         failing.clear()
         healed = pipeline.retry_failed(_as_container(_overwrite_rows(), container), config=config)
+        assert calls == [3], "retry should re-run only the failed cell"
         assert not healed.errors
         assert _f_values(healed.data) == expected_ok + ["new_val" if overwrite else "also_existing"]
