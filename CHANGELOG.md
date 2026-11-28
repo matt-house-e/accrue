@@ -7,9 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-11-28
+
+Failures stop where they happen, and Anthropic works again on the current SDK. Headline contents: **dependents of a failed or skipped step are skipped on that row** instead of running (and paying) on `None` inputs, with `run_on_upstream_error=True` to opt out; **Anthropic calls on `anthropic` 2.x no longer fail on `temperature`**, and `output_config` from `provider_kwargs` keeps the structured-output schema; and **a docs site** at https://matt-house-e.github.io/accrue/. Also fixed: `overwrite_fields=False` with `list[dict]` input, run-log prompt offsets on Windows, `clear_cache()`'s default directory and the quickstart example.
+
 > **Behaviour change.** A step no longer runs on a row where a step it `depends_on` ended `"error"` or `"skipped"`. It used to run there with `None` inputs; for an `LLMStep` that was a paid call on nothing. To keep the old behaviour for a step, pass `run_on_upstream_error=True`. This includes dependents of a step that a `run_if` / `skip_if` predicate skipped: they used to run on the skip defaults and are now skipped too.
 
 ### Added
+- **Documentation site** at https://matt-house-e.github.io/accrue/, built with MkDocs Material from `docs/`; the PyPI Documentation link points there. Build it locally with `pip install -e ".[docs]"` and `mkdocs build --strict`. (#178)
 - **`run_on_upstream_error=` on `LLMStep` and `FunctionStep`** (default `False`). With `True`, the step runs on every row, as before 1.6.0, with `None` for a failed step's fields, and its `run_if` / `skip_if` predicate is evaluated as usual. Use it for steps that handle missing inputs on purpose, such as logging or fallbacks. A custom `Step` can set the attribute; without it the step gets the default. See `docs/guides/error-handling.md#dependents-of-a-failed-cell-are-skipped`. (#167)
 
 ### Changed
@@ -17,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The check comes before the step's `run_if` / `skip_if` predicate and before the cache, so a blocked row is never read from or written to the cache. On the batch path, blocked rows are left out of the submitted batch; if every row is blocked, no batch is submitted.
   - `retry_failed()` already re-runs the dependents of every cell it heals, so a healed upstream un-skips them. If it fails again, they stay skipped. On checkpoint resume (`run()` or `Enricher`), the outcome recorded for a checkpointed step decides which rows its dependents skip. Checkpoints from before 1.5.0 record no skips, so only their errors block. A dependent error recorded where the upstream also failed (from an older checkpoint, or a run with the opt-out) is dropped once a retry blocks that cell; the upstream's error still keeps the checkpoint. `Pipeline.execute()`'s `on_step_complete` callback also receives `blocked_rows=` when it accepts that keyword (including through `**kwargs`, so a bare `Mock()` sees it too); four-argument callbacks still work. When the upstream was skipped by a predicate rather than failing, nothing is left to heal, so such a dropped error can also let the checkpoint be removed.
   - `merge_runs()` is unchanged: a row with an error in a run was already left out of that run's votes.
-  - The golden run-log fixture `tests/fixtures/run_small.jsonl` is unchanged. Its `flag` step sets `run_on_upstream_error=True`, so the fixture still has exactly one skipped row.
+  - The golden run-log fixture `tests/fixtures/run_small.jsonl` keeps its shape (only the version and timings changed). Its `flag` step sets `run_on_upstream_error=True`, so the fixture still has exactly one skipped row.
 - **Development status is now `4 - Beta`** in the package classifiers, from `5 - Production/Stable`.
 
 ### Fixed
