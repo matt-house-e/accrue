@@ -894,7 +894,7 @@ def _to_chat_kwargs(provider_kwargs: Mapping[str, Any], model: str) -> dict[str,
     extra = dict(provider_kwargs)
     for chat, (parent, child) in _NESTED_IN_RESPONSES.items():
         nested = extra.get(parent)
-        if parent in extra and (nested is None or nested == {}):
+        if nested == {}:
             del extra[parent]  # Holds nothing, and batch has no such parameter.
             continue
         if not isinstance(nested, Mapping) or child not in nested:

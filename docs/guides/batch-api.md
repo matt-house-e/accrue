@@ -36,7 +36,7 @@ result = pipeline.run(data, config=config)
 4. **Submit batch job** -- the provider's batch API receives the payload.
 5. **Poll until complete** -- status is checked every `batch_poll_interval` seconds.
 6. **Parse results and cache** -- responses are parsed with `parse_response()` and cached for future runs.
-7. **Realtime fallback** -- any rows that fail in the batch are automatically retried via the realtime API. A batch answer that was billed but could not be used (cut off, or the wrong shape) is counted in `result.cost` as well as the call that replaced it.
+7. **Realtime fallback** -- any rows that fail in the batch are automatically retried via the realtime API. A batch answer that was billed but could not be used (cut off, or the wrong shape) is counted in `result.cost` as well as the call that replaced it. Realtime attempts that fail are not counted.
 
 ## Configuration
 

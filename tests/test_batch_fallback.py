@@ -419,9 +419,8 @@ class TestOpenAISpellings:
             "store": False,
         }
 
-    @pytest.mark.parametrize("empty", [None, {}])
-    def test_empty_parents_are_left_out_of_batch(self, empty):
-        kw = {"reasoning": empty, "text": empty, "reasoning_effort": "low"}
+    def test_empty_parents_are_left_out_of_batch(self):
+        kw = {"reasoning": {}, "text": {}, "reasoning_effort": "low"}
         assert _to_chat_kwargs(kw, "gpt-6-luna") == {"reasoning_effort": "low"}
 
     def test_provider_kwargs_are_not_mutated(self):

@@ -146,7 +146,7 @@ class PipelinePlan:
                     continue
                 lines.append(
                     f"    {name}: {count} of {self.sample_size} sample row(s) failed; "
-                    "the estimate uses the rows that succeeded"
+                    "the estimate uses the rows with a known cost"
                 )
 
         # Cost
@@ -202,7 +202,7 @@ def extrapolate_cost(sample_cost: CostSummary, total_rows: int) -> CostSummary:
     Per step, the per-row token cost is computed over the rows that actually
     called the API (cache misses, or every processed row when caching is off) —
     cached sample rows incur no tokens, so counting them would understate the
-    estimate — then scaled to ``total_rows``.
+    estimate — plus failed rows whose batch attempt was billed, then scaled to ``total_rows``.
     A step whose sample rows were all cached (or which uses no tokens, e.g. a
     FunctionStep) contributes zero, since re-running cached rows is free.
     """
