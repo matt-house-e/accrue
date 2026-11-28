@@ -834,7 +834,7 @@ class GroundingConfig(BaseModel):
 | Field | Description |
 |-------|-------------|
 | `allowed_domains` | Only include results from these domains. OpenAI and Anthropic only. |
-| `blocked_domains` | Never include results from these domains. Anthropic and Google only. |
+| `blocked_domains` | Never include results from these domains. OpenAI (`filters.blocked_domains`), Anthropic and Google (`exclude_domains`). Anthropic rejects both lists in one request. |
 | `user_location` | Dict with keys: `country` (ISO 3166-1 alpha-2), `region`, `city`, `timezone` (IANA). |
 | `max_searches` | Maximum searches per LLM call. Anthropic only (`max_uses`). |
 | `provider_kwargs` | Provider-specific kwargs merged into native tool config (e.g. OpenAI `search_context_size`). |
@@ -1049,12 +1049,15 @@ AnthropicClient(
     api_key: str | None = None,
     http_client: Any | None = None,
     timeout: float | None = None,
+    max_pause_continuations: int = 5,
 )
 ```
 
 Adapter for Anthropic Claude models. Requires `pip install "accrue[anthropic]"`. Falls back to `ANTHROPIC_API_KEY` env var. Supports `web_search_20250305` server tool for grounding, with the strict schema kept. Automatic prompt caching via `cache_control` on system messages. The only adapter that sends `LLMStep(attachments=...)` document blocks.
 
 `timeout` (seconds) is forwarded to `AsyncAnthropic`. Set it when `max_tokens` exceeds roughly 21,000 -- the SDK refuses a non-streaming request of that estimated duration unless a non-default timeout was configured.
+
+`max_pause_continuations` caps how many times a search turn that ends with `stop_reason: "pause_turn"` is resumed (`0` turns it off). Usage and sources are summed across the requests. See [Long searches on Anthropic](../guides/web-search.md#long-searches-on-anthropic).
 
 Implements `BatchCapableLLMClient` via the Anthropic Message Batches API.
 
@@ -1119,6 +1122,7 @@ web_search(
     include_sources: bool = True,
     user_location: dict[str, str] | None = None,
     allowed_domains: list[str] | None = None,
+    blocked_domains: list[str] | None = None,
     tool_type: str = "web_search",
     client: LLMClient | None = None,
     max_searches: int | None = None,
@@ -1136,6 +1140,7 @@ web_search(
 | `include_sources` | Return the cited URLs in `sources`. |
 | `user_location` | Geographic bias dict with keys `country`, `city`, `region`, `timezone`. OpenAI and Anthropic. |
 | `allowed_domains` | Restrict results to these domains. OpenAI (`tool_type="web_search"` only) and Anthropic. |
+| `blocked_domains` | Never return results from these domains. OpenAI (`tool_type="web_search"` only), Anthropic and Google. Anthropic takes one list or the other, not both (`ValueError`). |
 | `tool_type` | OpenAI only: `"web_search"` (GA) or `"web_search_preview"` (legacy). |
 | `client` | Adapter to run the search with. A built-in adapter also sets the provider; a custom one needs `model`. |
 | `max_searches` | Anthropic only: searches per row (`max_uses`). |

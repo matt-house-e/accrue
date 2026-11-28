@@ -113,8 +113,9 @@ Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `release`. Bran
 ### Merging PRs
 
 - **A PR from a fork by a non-collaborator must get a review pass before merge.**
-  Nothing reviews PRs automatically — the auto-review workflow was dropped in #136,
-  so reviews run ad hoc. Either review the diff locally with Claude Code, or comment
+  An advisory Claude review (`claude-review.yml`) runs on each same-repo PR, but it
+  is not a required check and not a substitute for reading the diff, and it skips
+  fork PRs. For those, either review the diff locally with Claude Code, or comment
   `@claude review` on the PR: that path is `claude.yml`, which fires on
   `issue_comment` in base-repo context and so has repository secrets even for fork
   PRs (a `pull_request`-triggered job would not). Read the result, then merge.
