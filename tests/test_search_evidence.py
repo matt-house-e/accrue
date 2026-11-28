@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import subprocess
 import sys
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -125,7 +126,14 @@ async def test_gemini_models_asked_for_tool_calls(genai_types, model):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "model",
-    ["gemini-2.5-flash", "gemini-flash-latest", "gemini-30-flash", "gemini-3-pro-image-preview"],
+    [
+        "gemini-2.5-flash",
+        "gemini-flash-latest",
+        "gemini-30-flash",
+        "gemini-3-pro-image-preview",
+        "gemini-3.1-flash-tts-preview",
+        "gemini-3n-e4b",
+    ],
 )
 async def test_gemini_unknown_models_are_left_alone(genai_types, model):
     client = _gemini([])
@@ -176,7 +184,11 @@ async def test_gemini_vertex_is_left_alone(genai_types):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("base_url", "asked"),
-    [("https://proxy.example", False), ("https://generativelanguage.googleapis.com/", True)],
+    [
+        ("https://proxy.example", False),
+        ("https://proxy.example/https://generativelanguage.googleapis.com", False),
+        ("https://generativelanguage.googleapis.com/", True),
+    ],
 )
 async def test_gemini_gateway_is_left_alone(genai_types, base_url, asked):
     client = _gemini([])
@@ -222,12 +234,28 @@ async def test_gemini_plain_text_request_unchanged(genai_types):
 
 
 def test_real_sdk_knows_the_option():
-    """Guards the option's name against the installed google-genai."""
-    types = pytest.importorskip("google.genai.types")
-    if "include_server_side_tool_invocations" not in types.ToolConfig.model_fields:
-        pytest.skip("google-genai predates the option")
-    config = types.GenerateContentConfig(tool_config=FLAG)
-    assert config.tool_config.include_server_side_tool_invocations is True
+    """Guards the option's name against the installed google-genai.
+
+    In a subprocess: other test files leave a mock SDK in ``sys.modules``.
+    """
+    code = """
+try:
+    from google.genai import types
+except ImportError:
+    raise SystemExit(77)
+if "include_server_side_tool_invocations" not in types.ToolConfig.model_fields:
+    from importlib.metadata import version
+    raise SystemExit(77 if tuple(map(int, version("google-genai").split(".")[:2])) < (1, 68) else 1)
+config = types.GenerateContentConfig(
+    tool_config={"include_server_side_tool_invocations": True}
+)
+assert config.tool_config.include_server_side_tool_invocations is True
+assert {"tool_call", "tool_response"} <= set(types.Part.model_fields)
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    if result.returncode == 77:
+        pytest.skip("google-genai is missing or predates the option")
+    assert result.returncode == 0, result.stderr
 
 
 # -- Anthropic and OpenAI ---------------------------------------------------
@@ -287,7 +315,8 @@ async def test_anthropic(fake_anthropic, blocks, requests, expected):
         ([], False),
     ],
 )
-async def test_openai(items, expected):
+async def test_openai(monkeypatch, items, expected):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
     client = OpenAIClient(api_key="test")
     client._client = MagicMock()
     client._client.responses.create = AsyncMock(
@@ -400,6 +429,11 @@ def test_pipeline_warns_once_per_step(monkeypatch, caplog):
     assert len(messages) == 1
     assert "'research': 14 of 15 grounded rows" in messages[0]
     assert messages[0].endswith("(row index 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...).")
+
+
+def test_pipeline_lists_exactly_ten_rows_without_an_ellipsis(monkeypatch, caplog):
+    messages = _run_warnings(monkeypatch, caplog, _step(_Scripted((OK, False))), 10)
+    assert messages[0].endswith("8, 9).")
 
 
 def test_pipeline_lists_rows_in_order(monkeypatch, caplog):

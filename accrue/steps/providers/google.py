@@ -6,6 +6,7 @@ import logging
 import os
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
@@ -389,8 +390,8 @@ def _translate_tools(tools: list[dict[str, Any]], types: Any) -> list[Any]:
     return gemini_tools
 
 
-# Model families checked to accept include_server_side_tool_invocations.
-_REPORTS_SEARCHES_RE = re.compile(r"^(models/)?gemini-[34](?![0-9])")
+# Model families that accept include_server_side_tool_invocations.
+_REPORTS_SEARCHES_RE = re.compile(r"^(models/)?gemini-[34](?![0-9a-z])")
 
 
 def _can_report_searches(
@@ -401,7 +402,7 @@ def _can_report_searches(
     Left out wherever it could make a working request fail: Vertex AI, older
     models and SDKs, gateways, and requests whose tools the caller replaced.
     """
-    if not _REPORTS_SEARCHES_RE.match(model) or "image" in model:
+    if not _REPORTS_SEARCHES_RE.match(model) or re.search("image|tts", model):
         return False
     if getattr(client, "vertexai", False) is True:
         return False
@@ -411,8 +412,9 @@ def _can_report_searches(
     # A gateway (GOOGLE_GEMINI_BASE_URL, say) may reject fields it doesn't know.
     http_options = getattr(getattr(client, "_api_client", None), "_http_options", None)
     base_url = getattr(http_options, "base_url", None)
-    if isinstance(base_url, str) and "://generativelanguage.googleapis.com" not in base_url:
-        return False
+    if isinstance(base_url, str):
+        if urlsplit(base_url).hostname != "generativelanguage.googleapis.com":
+            return False
     fields = getattr(getattr(types, "ToolConfig", None), "model_fields", None)
     return isinstance(fields, dict) and "include_server_side_tool_invocations" in fields
 
