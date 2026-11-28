@@ -227,8 +227,11 @@ class LLMStep:
                 default) suits research and classification.  Set ``False``
                 for extraction, where a value that is not in the row, the
                 prior results, the attached documents or the search results
-                should come back empty.  It changes the generated prompt and
-                the cache key.  Ignored, and not in the key, when ``system_prompt`` is set.
+                should come back empty.  It is an instruction to the model:
+                it greatly reduces filling from memory but is not a
+                guarantee, so check extraction that matters.  It changes the
+                generated prompt and the cache key.  Ignored, and not in the
+                key, when ``system_prompt`` is set.
         """
         if run_if is not None and skip_if is not None:
             raise PipelineError(
@@ -865,8 +868,11 @@ class LLMStep:
                             tools=tools,
                             provider_kwargs=self.provider_kwargs,
                         )
-                    except TypeError:
-                        if tools is not None:
+                    except TypeError as exc:
+                        # Other TypeErrors are not about tools: report them as they are.
+                        if tools is not None and (
+                            "unexpected keyword argument 'tools'" in str(exc)
+                        ):
                             raise StepError(
                                 f"LLMStep '{self.name}' uses grounding but the "
                                 f"configured LLM client does not support the 'tools' "
