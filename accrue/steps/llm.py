@@ -211,7 +211,7 @@ class LLMStep:
                 :class:`~accrue.steps.attachments.Document`, a file path, raw
                 bytes, or a list of them).  Rendered as provider document
                 blocks ahead of the user text and excluded from
-                ``<row_data>``.  Anthropic only today.  Cache key hashes
+                ``<row_data>``.  Anthropic, OpenAI and Gemini.  Cache key hashes
                 document bytes, not paths.
             run_on_upstream_error: Run this step on a row even when a step
                 it ``depends_on`` ended ``"error"`` or ``"skipped"`` there.

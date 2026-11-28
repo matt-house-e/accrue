@@ -22,6 +22,7 @@ import os
 import re
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from ...core.exceptions import StepError
 from ...schemas.base import UsageInfo
@@ -146,9 +147,10 @@ class OpenAIClient:
 
     def _document_problem(self, messages: list[dict[str, Any]], model: str) -> str | None:
         """Why this client cannot send *messages*' documents to *model*, or ``None``."""
-        if self._base_url:
+        gateway = self._base_url or _env_gateway()
+        if gateway:
             return (
-                f"attachments are not supported through base_url '{self._base_url}', "
+                f"attachments are not supported through base_url '{gateway}', "
                 f"because OpenAI-compatible gateways differ in how they handle files. "
                 f"Use native OpenAI, or a claude-* or gemini-* model"
             )
@@ -435,7 +437,7 @@ class OpenAIClient:
                 "url": "/v1/chat/completions",
                 "body": body,
             }
-            jsonl_lines.append(json.dumps(line, separators=(",", ":"), ensure_ascii=False))
+            jsonl_lines.append(json.dumps(line, separators=(",", ":")))
 
         jsonl_bytes = ("\n".join(jsonl_lines) + "\n").encode("utf-8")
 
@@ -678,6 +680,13 @@ _TEXT_ONLY_MODEL = re.compile(
 )
 
 
+def _env_gateway() -> str | None:
+    """``OPENAI_BASE_URL``, which the SDK reads itself, unless it is OpenAI's own host."""
+    url = os.environ.get("OPENAI_BASE_URL", "").strip()
+    host = urlsplit(url).hostname or ""
+    return url if url and host != "openai.com" and not host.endswith(".openai.com") else None
+
+
 def _pdf_parts(content: list[Any]) -> list[tuple[Any, dict[str, str] | None]]:
     """Pair each block with its ``filename``/``file_data``, or ``None`` if not a document."""
     parts: list[tuple[Any, dict[str, str] | None]] = []
@@ -687,7 +696,7 @@ def _pdf_parts(content: list[Any]) -> list[tuple[Any, dict[str, str] | None]]:
             parts.append((block, None))
             continue
         count += 1
-        # A filename is required with file_data, and its extension is the file type.
+        # Sent with every file, with the extension of its type.
         name = block.get("title") or f"document-{count}"
         if not name.lower().endswith(".pdf"):
             name += ".pdf"

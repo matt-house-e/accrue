@@ -91,10 +91,11 @@ class FakeGoogle:
         self.calls: list[dict[str, Any]] = []
         models = SimpleNamespace(generate_content=self._generate)
         self.aio = SimpleNamespace(models=models)
+        self.reply = SimpleNamespace(text=ANSWER, usage_metadata=None)
 
     async def _generate(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
-        return SimpleNamespace(text=ANSWER, usage_metadata=None)
+        return self.reply
 
 
 @pytest.fixture
@@ -230,7 +231,6 @@ class TestOpenAIBatch:
 
     @pytest.mark.asyncio
     async def test_estimate_bounds_the_jsonl_line(self, openai):
-        """Non-ASCII text too: the line must not be bigger than its estimate."""
         client, fake = openai
         messages = _messages(Document(PDF_A * 500, title="a.pdf"))
         messages[0]["content"] = "条款" * 2000
@@ -259,6 +259,21 @@ class TestGemini:
             }
         ]
         assert fake.calls[0]["config"]["system_instruction"] == "sys"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("text,errors", [('{"code": "K', 1), (ANSWER, 0)])
+    async def test_truncated_answer_is_not_sent_again(self, google, tmp_path, text, errors):
+        client, fake = google
+        fake.reply = SimpleNamespace(
+            text=text,
+            usage_metadata=None,
+            candidates=[SimpleNamespace(finish_reason=SimpleNamespace(value="MAX_TOKENS"))],
+        )
+        result = await _run(_step(client, "gemini-3.1-flash-lite"), [PDF_A], _config(tmp_path))
+        assert len(fake.calls) == 1
+        assert len(result.errors) == errors
+        if errors:
+            assert "truncated at max_tokens" in str(result.errors[0].error)
 
     def test_has_no_batch_path(self):
         assert not is_batch_capable(GoogleClient(api_key="k"))
@@ -355,6 +370,21 @@ class TestRefusals:
         msg = str(result.errors[0].error)
         assert "row 0" in msg and "'some-model'" in msg and "https://gw.example/v1" in msg
         assert fake.uploads == []
+
+    @pytest.mark.parametrize(
+        "url,refused",
+        [
+            ("https://gw.example/v1", True),
+            ("https://api.openai.com.example/v1", True),
+            ("https://api.openai.com/v1", False),
+            ("https://eu.api.openai.com/v1", False),
+            ("", False),
+        ],
+    )
+    def test_gateway_from_the_environment(self, monkeypatch, url, refused):
+        monkeypatch.setenv("OPENAI_BASE_URL", url)
+        problem = OpenAIClient(api_key="k")._document_problem(TWO_DOCS, "gpt-6-luna")
+        assert (problem is not None) is refused
 
     def test_anthropic_is_not_checked(self):
         assert not hasattr(AnthropicClient, "_document_problem")

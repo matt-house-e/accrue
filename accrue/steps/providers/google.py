@@ -9,7 +9,7 @@ from typing import Any
 
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
-from .base import LLMAPIError, LLMResponse
+from .base import LLMAPIError, LLMResponse, is_json
 from .documents import PDF, check_documents, document_bytes, pdf_problem
 
 logger = logging.getLogger(__name__)
@@ -147,6 +147,16 @@ class GoogleClient:
 
         content = response.text or ""
 
+        # Cut off at max_output_tokens: a parse retry would send the same
+        # request, documents included, only to be cut off again.
+        if response_format and _truncated_at_max_tokens(response) and not is_json(content):
+            raise LLMAPIError(
+                f"Google response for model '{model}' was truncated at "
+                f"max_tokens={max_tokens}; the JSON is incomplete. Raise the step's "
+                f"max_tokens (thinking tokens count towards it).",
+                retryable=False,
+            )
+
         # Extract citations from grounding metadata
         citations = _extract_citations(response) if gemini_tools else []
 
@@ -184,6 +194,15 @@ def _parts(content: Any) -> list[Any]:
         else:
             parts.append(block)
     return parts
+
+
+def _truncated_at_max_tokens(response: Any) -> bool:
+    """Whether a Gemini *response* stopped at ``max_output_tokens``."""
+    candidates = getattr(response, "candidates", None)
+    if not isinstance(candidates, (list, tuple)) or not candidates:
+        return False
+    reason = getattr(candidates[0], "finish_reason", None)
+    return getattr(reason, "value", reason) == "MAX_TOKENS"
 
 
 def _usage_from_metadata(meta: Any, model: str) -> UsageInfo | None:

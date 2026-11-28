@@ -237,7 +237,7 @@ from accrue import Document
 Document.from_path("contract.pdf")            # or Document(data=b"...", media_type="application/pdf", title=None)
 ```
 
-A step with `attachments="files"` reads that column per row (a `Document`, a path, bytes, or a list of them), sends them as document blocks and leaves the column out of `<row_data>`. Anthropic, OpenAI (realtime and batch) and Gemini; OpenAI and Gemini take PDFs only, and a `base_url` client takes none. What can't be sent fails the row before any call. A row missing the column raises `StepError`. The cache key hashes the bytes, not the path.
+A step with `attachments="files"` reads that column per row (a `Document`, a path, bytes, or a list of them), sends them as document blocks and leaves the column out of `<row_data>`. Anthropic, OpenAI (realtime and batch) and Gemini; OpenAI and Gemini take PDFs only, and a `base_url` client takes none. A wrong media type, an empty file or a known text-only model fails the row before any call. A row missing the column raises `StepError`. The cache key hashes the bytes, not the path.
 
 ## Conditional steps
 

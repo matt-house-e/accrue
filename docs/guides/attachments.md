@@ -60,16 +60,16 @@ Frozen dataclass, and its `repr` prints the title, media type, and byte count â€
 | Sent as | base64 `document` block | base64 `input_file` (realtime) or `file` (batch) part | inline `application/pdf` part | |
 | Title | Document title | Filename | A text line before the document | |
 
-The provider is picked from the model name, so the same pipeline runs on each by changing `model=`.
+The provider is picked from the model name, so the same pipeline runs on each by changing `model=` (`provider_kwargs`, if you set any, are specific to a provider, and on OpenAI differ between batch and realtime).
 
 **What can't be sent fails the row.** On OpenAI and Gemini, accrue checks the documents before any call and gives the row a `StepError` naming the row, model and reason. No call is made for that row, realtime or batch, and the other rows carry on. It refuses:
 
 - a media type other than `application/pdf`, or an empty file
-- a `base_url` client, because gateways differ in how they handle files
+- a `base_url` client, or an `OPENAI_BASE_URL` that isn't OpenAI's, because gateways differ in how they handle files
 - an OpenAI model that takes text only, such as `gpt-oss-120b`: OpenAI sends a PDF's text and page images to the model, so it needs one that accepts images
 - a Gemini speech or embedding model
 
-The lists of models cover the ones known to refuse. The provider answers for any other.
+The lists of models cover the ones known to refuse. Any other model, or a file that isn't really a PDF, is refused by the provider, if it refuses it.
 
 On GPT-5.6 and later, OpenAI renders PDF pages at high detail by default on the realtime path. Batch requests have no detail setting, so input tokens can differ between the two.
 
@@ -119,7 +119,7 @@ A custom client without these attributes is not checked.
 
 **Pages and tokens are not checked.** Counting PDF pages reliably means parsing the PDF (page trees, compressed object streams, incremental updates), and accrue does not take a PDF dependency for that; a regex over the raw bytes miscounts real files. Token counts depend on the model's tokenizer and on how the provider renders each page. A file over the page limit, or a prompt over the context window, is still refused by the provider: on a realtime step the row fails with the provider's error, and on a batch step that one request fails inside the batch and is retried realtime, where it fails the same way. If your files are near the page limit, count pages yourself (for example with `pypdf` in a `FunctionStep`) and skip or split those rows before the `LLMStep`.
 
-On Anthropic, and on OpenAI realtime, a response cut off at `max_tokens` fails the row with an error naming the limit rather than being retried: every retry would resend the full request, documents included, and be cut off again. Raise `max_tokens` (on Anthropic above roughly 21,000, also pass `AnthropicClient(timeout=...)`, see [providers](providers.md)).
+A realtime response cut off at `max_tokens` fails the row with an error naming the limit rather than being retried: every retry would resend the full request, documents included, and be cut off again. In an OpenAI batch, such a row is sent once more in realtime and fails there, so it is paid for twice. Raise `max_tokens` (on Anthropic above roughly 21,000, also pass `AnthropicClient(timeout=...)`, see [providers](providers.md)).
 
 Attachment bytes are input tokens: a long PDF is a real cost, and the cached system prefix does not cover them.
 
