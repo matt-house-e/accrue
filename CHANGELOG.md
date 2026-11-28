@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- **Run-log prompt sidecar on Windows.** The sidecar and the main run log were opened in text mode with newline translation, so on Windows every `\n` was written as `\r\n` while `prompt_ref` offsets counted one byte per line. Every `prompt_ref` after the first then pointed at the wrong bytes and `read_prompt_ref` returned corrupt JSON. Both files are now written LF-only on every platform. (#137)
+- **Run-log prompt sidecar on Windows.** The sidecar and the main run log were opened in text mode with newline translation, so on Windows every `\n` was written as `\r\n` while `prompt_ref` offsets counted one byte per line. Every `prompt_ref` after the first then pointed at the wrong bytes and `read_prompt_ref` failed with a `JSONDecodeError`. Both files are now written LF-only on every platform. (#137)
 
 ### Changed
 - **Development status is now `4 - Beta`** in the package classifiers, from `5 - Production/Stable`.
