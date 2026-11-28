@@ -398,7 +398,7 @@ def _can_report_searches(
     """True when the request may ask Gemini to return its server-side tool calls.
 
     Left out wherever it could make a working request fail: Vertex AI, older
-    models and SDKs, and requests whose tools or endpoint the caller replaced.
+    models and SDKs, gateways, and requests whose tools the caller replaced.
     """
     if not _REPORTS_SEARCHES_RE.match(model) or "image" in model:
         return False
@@ -406,6 +406,11 @@ def _can_report_searches(
         return False
     replaced = {"tools", "tool_config", "toolConfig", "http_options", "httpOptions"}
     if replaced & set(provider_kwargs or {}):
+        return False
+    # A gateway (GOOGLE_GEMINI_BASE_URL, say) may reject fields it doesn't know.
+    http_options = getattr(getattr(client, "_api_client", None), "_http_options", None)
+    base_url = getattr(http_options, "base_url", None)
+    if isinstance(base_url, str) and "://generativelanguage.googleapis.com" not in base_url:
         return False
     fields = getattr(getattr(types, "ToolConfig", None), "model_fields", None)
     return isinstance(fields, dict) and "include_server_side_tool_invocations" in fields

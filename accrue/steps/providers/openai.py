@@ -33,6 +33,7 @@ from .base import (
     LLMAPIError,
     LLMResponse,
     is_json,
+    replaces_tools,
 )
 from .documents import PDF, check_documents, document_bytes, pdf_problem
 
@@ -281,8 +282,7 @@ class OpenAIClient:
             )
 
         result = LLMResponse(content=content, usage=usage, citations=citations)
-        # With tools replaced through provider_kwargs we can't say what was sent.
-        if tools and "tools" not in (provider_kwargs or {}):
+        if tools and not replaces_tools(provider_kwargs):
             result._searched = _search_ran(response)
         return result
 
