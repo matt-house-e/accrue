@@ -222,9 +222,9 @@ the provider-specific batch submission, polling, and result retrieval automatica
 **Provider support.** Batch mode is available for OpenAI and Anthropic. Google does not
 currently support batch processing.
 
-**No grounding with batch.** Web search grounding (`grounding=True`) is incompatible with
-batch execution because grounding requires realtime web access. Use a `FunctionStep` with
-`web_search()` before the batch step if you need web context.
+**No grounding with batch.** A step can't set both `grounding=True` and `batch=True`.
+Put the search in a `FunctionStep` with `web_search()` before the batch step: the search
+runs realtime, and the analysis gets batch pricing.
 
 **Completion time.** Batch jobs are processed at lower priority by the provider. OpenAI
 targets 24-hour completion; most jobs finish within 1-2 hours. Anthropic batch jobs

@@ -109,19 +109,20 @@ pipeline = Pipeline([
 
 ## Search Then Analyse (`web_search`)
 
-`web_search()` returns a function for a `FunctionStep`. It always calls OpenAI's web search (needs `OPENAI_API_KEY`), so the analysis step can use any model and keep its strict JSON schema, unlike `grounding=True` on Anthropic or Google.
+`grounding=True` is simpler for most pipelines. `web_search()` returns a function for a `FunctionStep` that searches on its own (Anthropic, OpenAI or Google, picked from the model name), so the analysis step can run with `batch=True` at 50% off and the research is cached separately: a prompt change doesn't search again.
 
 ```python
 from accrue import FunctionStep, LLMStep, Pipeline, web_search
 
 pipeline = Pipeline([
     FunctionStep("research",
-        fn=web_search("Research {company}: market position, competitors, recent news"),
+        fn=web_search("Research {company}: market position, competitors, recent news",
+                      model="claude-haiku-5-5"),
         fields=["__web_context", "sources"],
     ),
     LLMStep("analyze", fields={
         "market_position": {"prompt": "Market position", "enum": ["Leader", "Challenger", "Niche", "Unknown"]},
-    }, depends_on=["research"], model="claude-haiku-5-5", max_tokens=16000),
+    }, depends_on=["research"], model="claude-sonnet-5-5", batch=True),
 ])
 ```
 

@@ -31,9 +31,9 @@ companies = [
 
 pipeline = Pipeline([
     # Step 1: Web research
-    # web_search() returns an async callable that uses OpenAI's Responses API
-    # to search the web. The query template uses {field} placeholders filled
-    # from the row data.
+    # web_search() returns an async callable that searches the web with the
+    # provider the model name picks (OpenAI by default). The query template
+    # uses {field} placeholders filled from the row data.
     #
     # Output fields:
     #   __web_context -- internal field (double-underscore prefix), automatically

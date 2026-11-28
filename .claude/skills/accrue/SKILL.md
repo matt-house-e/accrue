@@ -169,8 +169,8 @@ Read [prompts.md](references/prompts.md). Key rules:
 - **Use for:** time-sensitive data, small or niche entities, facts after the training cutoff, verification.
 - **Skip for:** classifying the row's own text, well-known entities, text transformation.
 - `grounding=True` uses each provider's own web search (OpenAI's Responses web search, Anthropic's web search server tool, Google Search). Citations go to a `sources` field.
-- **On Anthropic and Google, grounding turns off the strict JSON schema** for that step. Accrue still parses the JSON, but the decoder no longer enforces enums. Tell the user, and consider a grounded research step feeding an ungrounded structuring step.
-- Grounding and `batch=True` can't be combined on one step.
+- The strict JSON schema stays on with grounding (OpenAI, Anthropic, Gemini 3+; Gemini 2.x falls back to JSON mode).
+- Grounding and `batch=True` can't be combined on one step. For large runs, a `web_search()` FunctionStep (same three providers) feeding a `batch=True` analysis step costs less, and its research is cached on its own.
 
 ### Provider kwargs
 

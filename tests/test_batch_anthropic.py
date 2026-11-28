@@ -538,10 +538,10 @@ class TestAnthropicPollBatchCancelledError:
 # -- grounding + json_schema warning -----------------------------------------
 
 
-class TestAnthropicGroundingSchemaWarning:
+class TestAnthropicGroundingWithSchema:
     @pytest.mark.asyncio
-    async def test_grounding_plus_json_schema_logs_warning(self, caplog):
-        """When both grounding tools and json_schema are set, a WARNING is emitted."""
+    async def test_grounding_keeps_json_schema(self, caplog):
+        """Grounding tools and json_schema go out together, with no warning."""
         import logging
 
         from accrue.steps.providers.anthropic import AnthropicClient
@@ -574,10 +574,14 @@ class TestAnthropicGroundingSchemaWarning:
                 tools=tools,
             )
 
+        kwargs = mock_inner.messages.create.call_args.kwargs
+        assert kwargs["output_config"]["format"] == {
+            "type": "json_schema",
+            "schema": {"type": "object"},
+        }
+        assert kwargs["tools"][0]["type"] == "web_search_20250305"
         warning_messages = [r.message for r in caplog.records if r.levelno == logging.WARNING]
-        assert any("grounding" in msg and "structured output" in msg for msg in warning_messages), (
-            f"Expected grounding+schema warning, got: {warning_messages}"
-        )
+        assert not any("structured output" in msg for msg in warning_messages)
 
 
 # -- attachments in batch params (#153) --------------------------------------

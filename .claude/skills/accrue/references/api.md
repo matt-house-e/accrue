@@ -224,7 +224,7 @@ GroundingConfig(allowed_domains=None, blocked_domains=None,
                 user_location=None, max_searches=None, provider_kwargs=None)
 ```
 
-`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. OpenAI ignores `blocked_domains` and Google ignores `allowed_domains`, each with a warning.
+`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. OpenAI ignores `blocked_domains` and Google ignores `allowed_domains` and `user_location`, each with a warning.
 
 ## Document (attachments)
 
@@ -253,19 +253,20 @@ LLMStep("deep_dive", fields={...}, depends_on=["classify"],
 ## web_search()
 
 ```python
-web_search(query: str, *, model="gpt-4.1-mini", search_context_size="medium",
+web_search(query: str, *, model=None, search_context_size="medium",
            api_key=None, include_sources=True, user_location=None,
-           allowed_domains=None, tool_type="web_search")
+           allowed_domains=None, tool_type="web_search", client=None,
+           max_searches=None, max_tokens=8192, provider_kwargs=None)
 ```
 
-Returns an **async function for `FunctionStep`**, not a step. `query` is formatted with the row and prior results. It uses OpenAI's Responses web search (needs `OPENAI_API_KEY`) whatever the downstream model, and returns `{"__web_context": ..., "sources": [...]}`:
+Returns an **async function for `FunctionStep`**, not a step. `query` is formatted with the row and prior results. The model name picks the provider like `LLMStep`: `claude-*` (default `claude-haiku-5-5`, `ANTHROPIC_API_KEY`), `gemini-*` (default `gemini-3.1-flash-lite`, `GOOGLE_API_KEY`), else OpenAI (default `gpt-6-luna`, `OPENAI_API_KEY`). No `model` means OpenAI. It returns `{"__web_context": ..., "sources": [...]}`:
 
 ```python
-FunctionStep("research", fn=web_search("Recent news about {company}"),
+FunctionStep("research", fn=web_search("Recent news about {company}", model="claude-haiku-5-5"),
              fields=["__web_context", "sources"])
 ```
 
-On an API error it logs a warning and returns empty context.
+`search_context_size` and `tool_type` are OpenAI only, `max_searches` Anthropic only; Google ignores `allowed_domains` and `user_location`. Each warns once. Rate limits and 5xx are retried twice; then it logs a warning and returns empty context.
 
 ## Hooks
 
