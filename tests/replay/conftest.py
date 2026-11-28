@@ -303,8 +303,15 @@ def pytest_terminal_summary(terminalreporter):
         title = f"replay: prompt wording drift in {len(_prose_drift)} requests (passes)"
         terminalreporter.section(title, yellow=True, bold=True)
         terminalreporter.write_line("- recorded wording, + wording sent now")
+        # One wording change usually reaches every scenario: show it once.
+        by_change: dict[str, list[str]] = {}
         for drift in _prose_drift:
-            for line in drift.split("\n"):
+            where, _, changed = drift.partition("\n")
+            names = by_change.setdefault(changed, [])
+            if where not in names:
+                names.append(where)
+        for changed, names in by_change.items():
+            for line in [*names, *changed.split("\n")]:
                 terminalreporter.write_line(line)
         if os.environ.get("GITHUB_ACTIONS"):
             # Shown on the run's page: nobody reads the log of a green job.
