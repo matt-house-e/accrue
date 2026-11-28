@@ -26,7 +26,7 @@ result = pipeline.run(data, config=config)
 | `cache_ttl` | `3600` | Cache TTL in seconds |
 | `cache_dir` | `~/.cache/accrue` | Directory for `cache.db` (`$XDG_CACHE_HOME/accrue` when set) |
 | `enable_checkpointing` | `False` | Step-level crash recovery |
-| `checkpoint_dir` | `None` | Checkpoint directory (`None` = temp directory) |
+| `checkpoint_dir` | `~/.local/state/accrue` | Checkpoint directory (`$XDG_STATE_HOME/accrue` when set) |
 | `auto_resume` | `True` | Auto-resume from checkpoint on re-run |
 | `checkpoint_interval` | `0` | Save partial step progress every N rows (0 = disabled) |
 | `batch_poll_interval` | `60.0` | Seconds between batch status checks |
@@ -130,7 +130,7 @@ Checkpointing saves completed step results so that a crashed pipeline can resume
 ```python
 config = EnrichmentConfig(
     enable_checkpointing=True,
-    checkpoint_dir="./checkpoints",  # None = temp directory
+    checkpoint_dir="./checkpoints",  # default: ~/.local/state/accrue
     auto_resume=True,                # Resume automatically on re-run
     checkpoint_interval=100,         # Save every 100 rows within a step
 )

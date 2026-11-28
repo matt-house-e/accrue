@@ -5,257 +5,224 @@ description: "Build data enrichment pipelines with Accrue. Use when the user wan
 
 # Accrue Pipeline Builder
 
-Guide users through designing and running enrichment pipelines. Follow these 6 phases in order. Be opinionated — recommend best practices, don't just ask what the user wants.
+Guide users through designing and running enrichment pipelines. Follow these phases in order. Be opinionated: recommend best practices, don't just ask what the user wants.
 
-## Phase 0: Environment Setup (run before anything else)
+**The installed package is the source of truth, not this file.** Before writing code, check the real signatures:
 
-Accrue must be installed before any pipeline can run. This phase ensures the environment is ready — especially important in ephemeral environments like Cowork VMs where nothing is pre-installed.
+```bash
+python -c "import accrue; print(accrue.__version__); print(sorted(accrue.__all__))"
+python -c "import accrue; help(accrue.LLMStep)"   # likewise Pipeline.run, EnrichmentConfig, FunctionStep
+```
 
-1. **Check if Accrue is installed:**
+If anything here disagrees with `help()`, trust `help()`.
+
+## Phase 0: Setup
+
+1. **Check Accrue is installed and recent enough.** This skill is written for `accrue>=1.6`:
    ```bash
-   python -c "import accrue; print(accrue.__version__)" 2>&1
+   python -c "import accrue; print(accrue.__version__)"
    ```
-2. **If not installed, install it.** Pick the right extra based on which provider the user wants:
+   If it is missing or older than 1.6, install or upgrade it with the extra for the provider you will use:
    ```bash
-   pip install accrue                # OpenAI only (default)
-   pip install "accrue[anthropic]"   # + Anthropic (Claude models)
-   pip install "accrue[google]"      # + Google (Gemini models)
-   pip install "accrue[all]"         # All providers
+   pip install -U accrue                 # OpenAI (in the base install)
+   pip install -U "accrue[anthropic]"    # + Claude models
+   pip install -U "accrue[google]"       # + Gemini models
+   pip install -U "accrue[ui]"           # + the `accrue watch` live dashboard
    ```
-   If `pip` is unavailable, try `uv pip install` instead. Ensure Python 3.10+ is being used.
+   Use `uv pip install` if `pip` is unavailable. Python 3.10+.
+2. **Check the API key.** Accrue loads `.env` automatically (python-dotenv). The key depends on the model:
+   - `claude-*` → `ANTHROPIC_API_KEY`
+   - `gemini-*` → `GOOGLE_API_KEY`
+   - anything else (`gpt-*`, `o*`) → `OPENAI_API_KEY`
 
-   **Cowork / VM environments:** The VM may route traffic through a SOCKS proxy. If you see `ImportError: Using SOCKS proxy, but the 'socksio' package is not installed`, install it:
-   ```bash
-   pip install socksio "httpx[socks]"
-   ```
-   Do this **before** installing accrue or any provider extras, since the install itself needs network access.
-3. **Check for API keys.** Accrue auto-loads `.env` via python-dotenv. Verify the relevant key exists:
-   - OpenAI → `OPENAI_API_KEY`
-   - Anthropic → `ANTHROPIC_API_KEY`
-   - Google → `GOOGLE_API_KEY`
+   If no key is set, **stop and ask the user**. Never run a pipeline without one.
+3. **The provider is picked from the model name.** `LLMStep(model="claude-...")` uses `AnthropicClient`, `gemini-...` uses `GoogleClient`, and anything else (or any model with `base_url=`) uses `OpenAIClient`. Pass `client=` only to customise the client (timeout, proxy, gateway).
 
-   If no `.env` file exists and no key is set in the environment, **stop and ask the user** before proceeding. Do not attempt to run a pipeline without a valid API key.
-
-4. **Check which API providers are reachable.** Corporate proxies may block certain API endpoints. Test connectivity before building the pipeline:
-   ```bash
-   curl -s -o /dev/null -w "%{http_code}" https://api.anthropic.com/  # Expect 200 or 401
-   curl -s -o /dev/null -w "%{http_code}" https://api.openai.com/     # 403 = blocked
-   ```
-   If a provider is blocked (403), **do not use models from that provider.** Use only reachable providers for all steps in the pipeline.
-
-5. **Ensure API keys are loaded.** Accrue auto-loads `.env` via `python-dotenv`, but in Cowork VMs the working directory may differ from where `.env` lives. **Always explicitly load `.env` at the top of the script with `override=True`:**
-   ```python
-   from pathlib import Path
-   from dotenv import load_dotenv
-   load_dotenv(Path(__file__).parent / ".env", override=True)
-   ```
-
-6. **Handle corporate proxy SSL.** If a `ca-bundle.pem` exists in the project directory, the corporate proxy re-signs HTTPS traffic. Pass a custom SSL context to the provider client. **Always pass `api_key` explicitly when using a custom `http_client`** — the SDK won't auto-read env vars with a custom client:
-   ```python
-   import os, ssl, httpx
-   from accrue.providers import AnthropicClient
-
-   ssl_ctx = ssl.create_default_context(cafile="ca-bundle.pem")
-   client = AnthropicClient(
-       api_key=os.environ["ANTHROPIC_API_KEY"],
-       http_client=httpx.AsyncClient(verify=ssl_ctx),
-   )
-   # Use this client in all LLMSteps
-   LLMStep("enrich", ..., client=client)
-   ```
-   This is the proper approach — do NOT use `verify=False` or patch `_client` directly.
-
-7. **Fix cache directory for mounted/remote filesystems.** Accrue's SQLite cache defaults to `.accrue/` in the working directory. In Cowork VMs and other environments where the project folder is mounted with restricted I/O, SQLite will fail with disk I/O errors. **Always point the cache to local temp space:**
-   ```python
-   import tempfile
-   config = EnrichmentConfig(
-       enable_caching=True,
-       cache_dir=tempfile.mkdtemp(prefix="accrue_"),
-       # ... other config
-   )
-   ```
-   This writes cache to the VM's local `/tmp/` which has no I/O restrictions. The tradeoff: cache won't persist between Cowork sessions, but that's fine since the VM environment is ephemeral anyway.
+In a sandbox VM, behind a corporate proxy or on a mounted filesystem? See [Restricted environments](#restricted-environments) at the end.
 
 ## Phase 1: Understand the Enrichment
 
-1. **Read the input data.** Find and read any CSV/data file. Check columns, row count, sample 3-5 rows.
+1. **Read the input data.** Find and read any CSV or data file. Check columns, row count, sample 3-5 rows.
 2. **Ask the goal.** "What are you trying to accomplish with this enrichment?" and "Who consumes this data?"
-3. **Match to an archetype** (propose if the user is vague):
-   - **Classification/tagging** — categorize records into buckets (sentiment, topic, priority, risk level)
-   - **Content extraction** — structured data from unstructured text (invoices, resumes, reviews, articles)
-   - **Research & enrichment** — add context from model knowledge or web search (company info, product details, people)
-   - **Scoring & qualification** — rate records against criteria (lead fit, risk assessment, relevance ranking)
-   - **Summarization** — condense long text into structured fields (abstracts, one-liners, key takeaways)
-   - *B2B examples: account qualification, lead research, company intelligence — but Accrue works for any domain*
-4. **Check data quality.** Flag: duplicates, missing key columns, dirty values. Suggest cleanup before enriching.
-5. **Flag cost early.** Row count drives cost. >1000 rows: mention batch mode. >5000 rows: discuss workers and checkpointing.
+3. **Match to an archetype** (propose one if the user is vague):
+   - **Classification/tagging**: categorise records (sentiment, topic, priority, risk level)
+   - **Content extraction**: structured data from text or PDFs (invoices, CVs, contracts, reviews)
+   - **Research & enrichment**: add context from model knowledge or web search (companies, products, people)
+   - **Scoring & qualification**: rate records against criteria (lead fit, risk, relevance)
+   - **Summarisation**: condense long text into structured fields
+4. **Check data quality.** Flag duplicates, missing key columns, dirty values. Suggest cleanup before enriching.
+5. **Flag cost early.** Row count drives cost. Over 1,000 rows: mention batch mode. Over 5,000: discuss workers and checkpointing.
 
-If the user is vague about fields, **don't wait** — propose a field set based on the archetype with rationale. It's easier to edit a proposal than start from scratch.
+If the user is vague about fields, **don't wait**: propose a field set for the archetype with rationale. It's easier to edit a proposal than start from scratch.
 
 ## Phase 2: Design Fields
 
-This is the most important phase. Good field specs = good enrichment. Bad fields = garbage in, garbage out.
+This is the most important phase. Good field specs make good enrichment.
 
-For each field, define using Accrue's 7-key spec. Read [api.md](references/api.md) for the full FieldSpec schema.
+Each field is a FieldSpec with 7 keys: `prompt` (required), `type`, `format`, `enum`, `examples`, `bad_examples`, `default`. See [api.md](references/api.md#fieldspec).
 
 ### Field Design Principles
 
 - **Enums over free text.** Constrained outputs are more useful downstream. Always include an "Other" or "Unknown" escape hatch.
-- **Specific prompts.** "Estimated employee count as a number (e.g., 150, 5000)" not "How many employees."
-- **Include decision rules for ambiguous fields.** "Classify as 'Enterprise' if revenue > $100M OR employees > 1000."
-- **Constrain length.** "One sentence", "Under 50 words", "Under 6 words" — prevents rambling.
-- **Default to null, not hallucination.** Set `default: None` for fields where data may genuinely not exist. Bad data is worse than missing data.
-- **Include boundary examples.** For classification, show the edge cases and how to resolve them.
-- **Use bad_examples.** Steer away from vague outputs: `bad_examples: ["It depends", "N/A", "Various"]`.
+- **Specific prompts.** "Estimated employee count as a number (e.g. 150, 5000)", not "How many employees".
+- **Decision rules for ambiguous fields.** "Classify as 'Enterprise' if revenue > $100M OR employees > 1000."
+- **Constrain length.** "One sentence", "Under 50 words".
+- **Null, not hallucination.** Tell the model to return null when the data doesn't exist. `default` replaces refusal phrases ("N/A", "unknown") with a fixed value. Bad data is worse than missing data.
+- **Boundary examples.** For classification, show the edge cases and how to resolve them.
+- **`bad_examples`** steer away from vague outputs: `["It depends", "N/A", "Various"]`.
 
 ### Example Field Sets by Archetype
 
-These are starting points — adapt to the user's domain and data.
+Starting points: adapt them to the user's domain.
 
-**Classification/tagging (any domain):**
+**Classification/tagging:**
 | Field | Type | Notes |
 |-------|------|-------|
-| category | enum | 5-15 categories + Other, tailored to the domain |
-| sentiment | enum | Positive / Neutral / Negative |
-| priority | enum | High / Medium / Low |
-| confidence | enum | High / Medium / Low — how certain the LLM is |
+| category | String + enum | 5-15 categories + Other |
+| sentiment | String + enum | Positive / Neutral / Negative |
+| priority | String + enum | High / Medium / Low |
+| confidence | String + enum | High / Medium / Low |
 
 **Content extraction:**
 | Field | Type | Notes |
 |-------|------|-------|
 | key_entities | List[String] | People, orgs, products mentioned |
-| summary | str | One sentence, under 25 words |
+| summary | String | One sentence, under 25 words |
 | structured_data | JSON | Domain-specific extracted fields |
 
 **Research & enrichment:**
 | Field | Type | Notes |
 |-------|------|-------|
-| description | str | One sentence summary of the entity |
+| description | String | One-sentence summary of the entity |
 | key_facts | List[String] | 3-5 notable facts |
-| source_quality | enum | High / Medium / Low — how much the LLM knows about this entity |
+| source_quality | String + enum | High / Medium / Low |
 
 **Scoring & qualification:**
 | Field | Type | Notes |
 |-------|------|-------|
-| score | enum | Strong / Moderate / Weak (or numeric) |
-| reasoning | str | One sentence explaining the score |
+| score | String + enum, or Number | Strong / Moderate / Weak |
+| reasoning | String | One sentence explaining the score |
 | signals | List[String] | Evidence supporting the score |
-
-**B2B examples** (sales, marketing, GTM):
-| Field | Type | Notes |
-|-------|------|-------|
-| industry | enum | 8-12 categories + Other |
-| icp_fit | enum | Strong Fit / Moderate Fit / Weak Fit |
-| employee_count | str | "150+", "5000+" format |
-| personalization_hook | str | One sentence, specific to this person/company |
 
 Present fields as a table. Iterate with the user until confirmed.
 
 ## Phase 3: Plan Pipeline Architecture
 
-Read [patterns.md](references/patterns.md) for detailed patterns and code examples.
+Read [patterns.md](references/patterns.md) for patterns and code.
 
-### Single Step vs Multi-Step Decision
+**One step when** the fields are related, none depends on another's output, and they share a model and grounding setting.
 
-**Use a single step when:**
-- All fields are related and from the same context
-- No field depends on another field's output
-- Same model and grounding settings for everything
+**Several steps when:**
+- Outputs feed later steps (`depends_on`)
+- Different models are needed (cheap tagger, expensive researcher)
+- **Gate pattern**: cheap classification filters rows before expensive enrichment (`run_if` / `skip_if`)
+- Grounding needs differ
 
-**Use multiple steps when:**
-- Outputs feed into later steps (dependency chain)
-- Different models needed (cheap tagger + expensive researcher)
-- **Gate pattern**: Cheap classification filters rows before expensive enrichment
-- Different grounding needs (some fields need web search, others don't)
+Recommend proactively:
+- More than 5 fields across different concerns → split into steps
+- Qualification plus deep research → gate pattern
+- Company plus person enrichment → chain with `__` internal fields
+- Independent enrichment types → fan-out (no `depends_on` between them, so they run in parallel)
+- Documents to read → `attachments=` (Anthropic only), see [patterns.md](references/patterns.md#documents-pdfs)
 
-### Recommend Patterns Proactively
-
-- **>5 fields across different concerns** → Split into multiple steps
-- **Qualification + deep research** → Gate pattern (saves 60-70% on non-qualifying rows)
-- **Company + person enrichment** → Chain pattern with `__` internal fields
-- **Multiple independent enrichment types** → Fan-out (parallel steps, no `depends_on`)
+**Failures propagate.** A step skips a row when a step it `depends_on` errored or was skipped on that row: its fields are `None` and its status is `"skipped"`, so nothing is paid for calls on missing inputs. Set `run_on_upstream_error=True` only on steps built to handle missing inputs (logging, fallbacks).
 
 ## Phase 4: Configure the Pipeline
 
-Read [providers.md](references/providers.md) for model selection, kwargs, and grounding details.
+Read [providers.md](references/providers.md) for models, prices, kwargs and grounding.
 
-### Fetch Model Documentation (REQUIRED)
+### Check the model docs
 
-**Before writing any pipeline code, you MUST fetch the official docs and cookbook for the selected model.** This ensures you know the latest API constraints (e.g., parameter restrictions, structured output compatibility) and prompt best practices. Do not rely solely on your training data — models and APIs change.
+Model behaviour and prices change. Before writing code, fetch the current docs for the chosen model and check parameter constraints, structured-output support, prompting guidance and pricing:
 
-**What to fetch, by provider:**
+| Provider | Fetch |
+|----------|-------|
+| Anthropic | `https://platform.claude.com/docs/en/about-claude/models/overview` and `https://platform.claude.com/docs/en/about-claude/pricing` |
+| OpenAI | `https://platform.openai.com/docs/models` and `https://openai.com/api/pricing/` |
+| Google | `https://ai.google.dev/gemini-api/docs/models` and `https://ai.google.dev/gemini-api/docs/pricing` |
 
-| Provider | Docs to fetch | How |
-|----------|--------------|-----|
-| **Anthropic** (Claude models) | API docs + prompt engineering guide | `WebFetch` the Anthropic docs page for the model (e.g., `https://docs.anthropic.com/en/docs/about-claude/models`) and the extended thinking docs (`https://docs.anthropic.com/en/docs/build-with-claude/extended-thinking`). Check for parameter constraints (temperature, thinking, structured outputs). |
-| **OpenAI** (GPT-4.1, o-series) | API docs + prompting cookbook | `WebFetch` the model's API reference and the prompting guide (e.g., `https://platform.openai.com/docs/guides/prompting`). Check for reasoning_effort compatibility, structured output support. |
-| **Google** (Gemini) | API docs + grounding details | `WebFetch` the Gemini API docs. Check grounding and structured output behavior. |
-
-**What to look for:**
-- **Parameter constraints** — Which parameters are valid together? (e.g., temperature restrictions with thinking/reasoning modes)
-- **Structured output support** — Does the model support JSON schema? Any incompatibilities with grounding or thinking?
-- **Prompt best practices** — How does this model handle instructions? (literal vs. inferential, XML vs. markdown, sandwich technique, etc.)
-- **Pricing** — Confirm current input/output token pricing for cost estimates.
-- **Known gotchas** — Any model-specific quirks that affect enrichment (e.g., refusal patterns, output length limits).
-
-Summarize key findings briefly before proceeding. If a doc fetch fails, fall back to [providers.md](references/providers.md) and [prompts.md](references/prompts.md) but warn the user that config may not reflect the latest API behavior.
+Summarise what you found in two or three lines. If a fetch fails, use [providers.md](references/providers.md) and say the prices may be out of date.
 
 ### Model Selection (recommend, don't just list)
 
-| Use Case | Recommended Model | Why |
-|----------|------------------|-----|
-| Default / most enrichment | `gpt-4.1-mini` | Best cost/quality for structured extraction |
-| Simple classification | `gpt-4.1-nano` | Cheapest, but unreliable for nuanced tasks |
-| Complex inference | `gpt-4.1` or `claude-sonnet-4-6` | Better reasoning, higher quality |
-| High-volume Anthropic | `claude-haiku-5-5` | Fast, cheap, good at structured output |
-| Needs latest data | Any model + `grounding=True` | Web search for time-sensitive info |
+| Use case | Model | Why |
+|----------|-------|-----|
+| Default, most enrichment | `gpt-4.1-mini` | Accrue's default; good cost/quality for structured extraction |
+| High-volume classification | `claude-haiku-5-5` or `gpt-4.1-nano` | Cheapest |
+| Complex inference | `claude-sonnet-5-5` or `gpt-4.1` | Better reasoning |
+| Hardest judgement calls | `claude-opus-5-5` | Highest quality |
+| Reading PDFs | Any `claude-*` with `attachments=` | Only Anthropic accepts documents |
+| Needs current data | Any model + `grounding=True` | Provider web search |
+
+**Claude 5.x thinks by default.** Thinking tokens count against `max_tokens` and are billed as output, so the default `max_tokens` (4000) can cut a response off mid-JSON. Give Claude steps headroom (`max_tokens=16000` on the step) and lower `effort` to cut cost. Above about 21,000 `max_tokens`, also pass `AnthropicClient(timeout=...)`. Don't set `temperature` on Claude steps: Claude 5.x rejects it, and so does every model on the Anthropic API version current SDKs send, so accrue leaves it out.
 
 ### Prompt Crafting
 
-Read [prompts.md](references/prompts.md) for model-specific cookbook guidance, then **cross-reference with the docs you fetched above**. Key rules:
-- **GPT-4.1 is hyper-literal.** Instructions must be explicit. Sandwich important instructions at beginning AND end. Use markdown/XML for structure. No implicit reasoning.
-- **Claude prefers XML tags.** Less repetition needed. Good at following complex instructions.
-- **Always include fallback instructions.** "If information is unavailable, return null." Prevents hallucination.
-- Apply any model-specific prompting techniques discovered in the fetched docs.
+Read [prompts.md](references/prompts.md). Key rules:
+- **GPT-4.1 is literal.** Be explicit. Repeat key instructions at the start and end. No implicit reasoning.
+- **Claude likes XML tags** in `system_prompt_header` and needs less repetition.
+- **Always give a fallback:** "If the information is unavailable, return null."
+- Apply anything model-specific from the docs you fetched.
 
 ### Grounding / Web Search
 
-- **Enable when:** Time-sensitive data, niche/small companies, post-training-cutoff, verification-critical facts
-- **Skip when:** Classification from provided context, well-known entities, text transformation
-- **Tradeoff:** Grounding disables structured outputs on Anthropic/Google. Flag this to the user.
-- For OpenAI: `grounding=True` uses Responses API web search
-- For Anthropic: `grounding=True` uses `web_search_20250305` server tool (real web search, with citations)
-- For Google: `grounding=True` uses Google Search
+- **Use for:** time-sensitive data, small or niche entities, facts after the training cutoff, verification.
+- **Skip for:** classifying the row's own text, well-known entities, text transformation.
+- `grounding=True` uses each provider's own web search (OpenAI's Responses web search, Anthropic's web search server tool, Google Search). Citations go to a `sources` field.
+- **On Anthropic and Google, grounding turns off the strict JSON schema** for that step. Accrue still parses the JSON, but the decoder no longer enforces enums. Tell the user, and consider a grounded research step feeding an ungrounded structuring step.
+- Grounding and `batch=True` can't be combined on one step.
 
 ### Provider kwargs
 
-Reference [providers.md](references/providers.md) for the full inventory. Common ones:
-- **Anthropic adaptive thinking:** `provider_kwargs={"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}}` — only for complex inference steps. **IMPORTANT:** When thinking is enabled, `temperature` MUST be set to `1` on the LLMStep.
-- **OpenAI reasoning effort:** `provider_kwargs={"reasoning_effort": "medium"}` — only on reasoning models (o3, o4-mini, gpt-5.x), NOT gpt-4.1
+`provider_kwargs` is merged into the API call. It is part of the cache key, so changing it re-runs the step. Common ones:
+- **Claude 5.x effort:** `provider_kwargs={"output_config": {"effort": "low"}}`. This is safe: accrue merges it with its own `output_config.format`, so the JSON schema is still enforced. Levels: `low`, `medium`, `high`, `xhigh`, `max`.
+- **OpenAI reasoning models** (o-series, gpt-5.x): `provider_kwargs={"reasoning": {"effort": "low"}}`, realtime only (don't combine with `batch=True`). Not for gpt-4.1.
 
 ### Workers
 
-| Row Count | API Tier | Recommendation |
-|-----------|----------|---------------|
+| Rows | API tier | `max_workers` |
+|------|----------|---------------|
 | <100 | Any | 10 (default) |
-| 100-1000 | Standard | 10-20 |
-| 1000-10000 | Tier 3+ | 20-50 |
-| >10000 | Tier 5 | 50-200 |
+| 100-1,000 | Standard | 10-20 |
+| 1,000-10,000 | Higher tiers | 20-50 |
+| >10,000 | Top tiers | 50-200 |
 
-Ask about API tier if enriching >1000 rows.
+Ask about the API tier if enriching more than 1,000 rows.
 
 ### Always Recommend
 
-- **Cache: ON** (default). "If it crashes at row 847, rows 1-846 are instant on restart."
-- **Checkpointing: ON** for >500 rows. Saves full DataFrame after each step.
-- **Batch mode** for >500 rows when latency isn't critical. 50% cost savings. `LLMStep(batch=True)`.
-- **Temperature: 0.0-0.2** for extraction/classification. Only raise for creative fields.
-- **`on_error="continue"`** (default). Don't let one bad row kill 999 good ones.
-- **Test first.** Always suggest running on 5-10 rows before the full dataset.
+- **Caching is on by default** (in `~/.cache/accrue`, or `$XDG_CACHE_HOME/accrue`). Re-running unchanged rows costs nothing. Entries expire after `cache_ttl` seconds (default 3600): raise it, or set `0` for no expiry, when iterating over days.
+- **Checkpointing** (`enable_checkpointing=True`) for runs over 500 rows. It also enables `pipeline.retry_failed()`.
+- **Batch mode** (`LLMStep(batch=True)`) for over 500 rows when latency doesn't matter: 50% cheaper. OpenAI and Anthropic only.
+- **Low temperature** (0.0-0.2) for extraction, on models that accept it (not Claude, not OpenAI reasoning models).
+- **`on_error="continue"`** (the default), so one bad row doesn't stop the run.
+- **Test first** on 5-10 rows.
 
-## Phase 5: Present & Confirm
+## Phase 5: Estimate & Confirm
 
-**Before writing any code, present a structured summary:**
+### Estimate cost with `plan()`
+
+Don't estimate by hand. `pipeline.plan()` runs the first rows for real, measures their tokens and extrapolates to the whole dataset:
+
+```python
+plan = pipeline.plan(data, sample_size=3, config=config)
+print(plan.summary())        # prompts, schemas, sample outputs, token estimate
+for name, usage in plan.estimated_cost.steps.items():
+    print(name, usage.model, usage.prompt_tokens, usage.completion_tokens)
+```
+
+- **The sample calls are real and paid** (a few rows). Tell the user before running it.
+- It reports **tokens, not dollars**. Price every token field: `prompt_tokens` (uncached input), `cache_write_tokens` and `cache_read_tokens` (the cached system prompt) and `completion_tokens`. The formula is in [providers.md](references/providers.md#cost-estimation). Halve batch steps.
+- Thinking tokens are in `completion_tokens`, so the estimate includes them.
+- **Gated steps are costed as if every row passes.** A `run_if` / `skip_if` step is extrapolated from the sample rows that ran it. Multiply its cost by the share of rows you expect to pass, and pick sample rows where at least one passes.
+- **Batch steps submit a real batch**, which can take hours. Build the pipeline with `batch=False` for `plan()`, then switch it on and halve.
+- The sample rows are cached, so the full run doesn't pay for them twice. The flip side: a second `plan()` over the same rows (or after a test run on them) reports zero tokens. Re-estimate with `EnrichmentConfig(enable_caching=False)`.
+
+`pipeline.run(data, config=config, confirm=True)` prints the same plan and asks y/n before the full run. Use it only when the user is at an interactive terminal.
+
+### Present the plan
+
+Before writing the script, present:
 
 ```
 ## Enrichment Plan
@@ -266,56 +233,85 @@ Ask about API tier if enriching >1000 rows.
 ### Fields
 | Field | Type | Step | Rationale |
 |-------|------|------|-----------|
-| ... | ... | ... | ... |
 
 ### Pipeline
-| Step | Model | Grounding | Condition | Est. Cost |
+| Step | Model | Grounding | Condition | Est. cost |
 |------|-------|-----------|-----------|-----------|
-| ... | ... | ... | ... | ... |
 
 ### Configuration
-- Workers: {n} | Cache: ON | Checkpoint: {on/off} | Batch: {on/off}
-- Est. total cost: ~${cost} | Est. time: ~{time}
+- Workers: {n} | Cache: on | Checkpoint: {on/off} | Batch: {on/off}
+- Est. total cost: ~${cost} (from plan() on {n} sample rows) | Est. time: ~{time}
 
-### Model Choice Rationale
+### Model choice
 - {model} for {step}: {one-line reason}
-
-### Prompt Strategy
-- {model-specific notes, e.g. "GPT-4.1-mini: explicit instructions, markdown structure"}
 ```
 
-**Cost estimation formula:** `rows x avg_input_tokens x input_price + rows x avg_output_tokens x output_price`. Enrichment averages ~500 input tokens and ~200 output tokens per row for a typical step. Adjust for grounding (2-3x input tokens).
-
-Ask: **"Any changes before I write the script?"**
-
-Accept amendments. If the user says it looks good, proceed to Phase 6.
+Ask: **"Any changes before I write the script?"** Accept amendments, then go to Phase 6.
 
 ## Phase 6: Generate & Hand Off
 
-1. **Write the script** to a file (e.g., `enrich.py`). Include:
-   - Imports from `accrue` and `pandas`
-   - Pipeline definition with all configured steps
-   - `data = pd.read_csv("input.csv")` then `result = pipeline.run(data, config=config)` — `run()` accepts `DataFrame` or `list[dict]`, NOT file paths
-   - Output to CSV
-   - Print summary (row count, success rate, cost)
-2. **Install Accrue if needed.** Before running, ensure accrue is installed in the active venv. For non-OpenAI providers, install the extra: `uv pip install -e ".[anthropic]"` or `pip install "accrue[anthropic]"`. Check that the correct Python (3.10+) and venv are used.
-3. **Use `.env` for API keys.** Accrue auto-loads dotenv. Remind user to set their key.
-4. **Present the CLI command:**
-   ```
-   python enrich.py
-   ```
-5. **Suggest test-first:** "Run on a small subset first: `head -11 data/accounts.csv > data/test.csv` then point the script at `test.csv`."
-6. **After the run:** Suggest reviewing output, spot-checking 5-10 rows, and iterating on field definitions if quality is off.
+1. **Write the script** (e.g. `enrich.py`):
+   - `data = pd.read_csv("input.csv")`. `run()` takes a DataFrame or `list[dict]`, never a file path.
+   - `result = pipeline.run(data, config=config, output_file="enriched.csv")`. `output_file` saves before `run()` returns, so a later bug can't lose a paid run.
+   - Add `run_log=True` if the user wants to watch it live with `accrue watch` (needs `accrue[ui]`).
+   - Print `result.summary()` and the failed-row count from `result.row_status` (see [api.md](references/api.md#pipelineresult)).
+2. **Command:** `python enrich.py`.
+3. **Test first:** run on `data.head(10)`, review, then the full set.
+4. **After the run:**
+   - `result.report()` flags suspicious patterns (enum collapse, refusals, retry storms, cache thrash).
+   - Re-run only the failed cells with `pipeline.retry_failed(data, config=config)` (needs checkpointing).
+   - After changing a prompt, `accrue.compare(old_result, new_result).summary()` shows what changed.
+   - For important fields, run two or three times with separate `cache_dir`s and combine them with `accrue.merge_runs()`: cells the runs disagree on are flagged for review.
 
-## Enrichment Best Practices (always apply)
+## Enrichment Best Practices
 
-- **Filter before you enrich.** Don't burn tokens on rows that won't qualify.
-- **Constrain outputs.** Enums > free text. Short > long. Specific > vague.
-- **Always include escape hatches.** "Other", "Unknown", `default: None`.
-- **Cache by default.** Iteration is the norm, not the exception.
-- **Start small.** Test on 5-10 rows, review, adjust, then scale.
-- **One concern per step.** Split when fields need different models, grounding, or conditions.
-- **Prompt for absence.** Tell the LLM what to do when data is missing.
-- **Cost-aware design.** Cheap classification gates expensive research.
-- **Don't over-enrich.** Only add fields that drive a downstream decision or action.
-- **Separate company from person.** Enrich company data once per domain, reference from person records.
+- **Filter before you enrich.** Don't spend tokens on rows that won't qualify.
+- **Constrain outputs.** Enums over free text. Short over long.
+- **Escape hatches.** "Other", "Unknown", null.
+- **Start small.** 5-10 rows, review, adjust, scale.
+- **One concern per step.** Split when fields need different models, grounding or conditions.
+- **Prompt for absence.** Tell the model what to do when data is missing.
+- **Don't over-enrich.** Only add fields that drive a decision.
+- **Separate company from person.** Enrich each company once, then join it to its people.
+
+## Restricted environments
+
+Optional. Use this in a sandbox VM (such as Cowork), behind a corporate proxy, or on a mounted filesystem.
+
+- **SOCKS proxy.** `ImportError: Using SOCKS proxy, but the 'socksio' package is not installed` → run `pip install socksio` before installing anything else.
+- **Blocked providers.** Check which APIs are reachable and use only those:
+  ```bash
+  curl -s -o /dev/null -w "%{http_code}" https://api.anthropic.com/   # 403 = blocked
+  curl -s -o /dev/null -w "%{http_code}" https://api.openai.com/
+  ```
+- **`.env` not found.** The working directory may not be where `.env` lives. Load it explicitly at the top of the script:
+  ```python
+  from pathlib import Path
+  from dotenv import load_dotenv
+  load_dotenv(Path(__file__).parent / ".env", override=True)
+  ```
+- **A proxy that re-signs HTTPS** (a `ca-bundle.pem` in the project). Pass a custom HTTP client, and pass `api_key` explicitly with it. Don't use `verify=False`. Current provider SDKs (anthropic 2.x, openai 3.x) use `httpx2`; older ones use `httpx`. `help(anthropic.AsyncAnthropic)` shows which.
+  ```python
+  import os, ssl
+  try:
+      import httpx2 as httpx   # current SDKs
+  except ImportError:
+      import httpx             # older SDKs
+  from accrue import LLMStep
+  from accrue.providers import AnthropicClient
+
+  ssl_ctx = ssl.create_default_context(cafile="ca-bundle.pem")
+  client = AnthropicClient(
+      api_key=os.environ["ANTHROPIC_API_KEY"],
+      http_client=httpx.AsyncClient(verify=ssl_ctx),
+  )
+  LLMStep("enrich", fields={...}, model="claude-sonnet-5-5", client=client)
+  ```
+- **SQLite disk I/O errors** on a mounted folder. Put the cache and checkpoints in local temp space (they won't persist between sessions):
+  ```python
+  import tempfile
+  from accrue import EnrichmentConfig
+
+  tmp = tempfile.mkdtemp(prefix="accrue_")
+  config = EnrichmentConfig(cache_dir=tmp, checkpoint_dir=tmp)
+  ```

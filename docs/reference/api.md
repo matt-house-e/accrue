@@ -65,6 +65,18 @@ await pipeline.run_async(
 
 Async variant. Use from FastAPI, Jupyter notebooks, or any async context. Same keywords as `run()` except `confirm`.
 
+### `pipeline.plan(data, sample_size?, config?)`
+
+```python
+pipeline.plan(
+    data: pd.DataFrame | list[dict[str, Any]],
+    sample_size: int = 3,
+    config: EnrichmentConfig | None = None,
+) -> PipelinePlan
+```
+
+Dry run with a cost estimate. Runs the first `sample_size` rows for real (paid, but capped), then extrapolates their measured token usage to the full row count. Checkpointing is forced off for the sample, so it never writes or resumes the real run's checkpoint. Caching follows `config`, so cached sample rows are free in the full run and are left out of the extrapolation. `run(..., confirm=True)` prints the same preview and asks before running. See the [plan mode guide](../guides/plan-mode.md).
+
 ### `pipeline.retry_failed(data, config?, hooks?, output_file?, *, rows?, steps?, run_log?, display_key?, data_identifier?)`
 
 ```python
@@ -106,6 +118,16 @@ pipeline.runner(config: EnrichmentConfig | None = None) -> Enricher
 ```
 
 Returns a reusable `Enricher` instance bound to this pipeline and config. Use when you need repeated execution with checkpointing or want to manage the runner lifecycle in a server context.
+
+```python
+from accrue import Enricher
+
+Enricher(pipeline: Pipeline, config: EnrichmentConfig | None = None, hooks: Any = None)
+enricher.run(df: pd.DataFrame, overwrite_fields: bool | None = None, data_identifier: str | None = None) -> pd.DataFrame
+await enricher.run_async(df, overwrite_fields=None, data_identifier=None) -> pd.DataFrame
+```
+
+DataFrame in, DataFrame out (no `PipelineResult`). `overwrite_fields` overrides the config for this call; `data_identifier` names the checkpoint.
 
 ### `pipeline.clear_cache(step?, cache_dir?)`
 
@@ -160,11 +182,108 @@ Returned by `Pipeline.run()` and `Pipeline.run_async()`.
 | `cost` | `CostSummary` | Aggregated token usage across all steps. |
 | `errors` | `list[RowError]` | Per-row errors from this pass. Empty if all rows succeeded. |
 | `row_status` | `pd.DataFrame` | How each `(step, row)` cell ended: one column per step, aligned to `data`'s index (`RangeIndex` for `list[dict]` input), values `"ok"` / `"error"` / `"skipped"`. Covers the whole dataset after `retry_failed()`. See [Error Handling](../guides/error-handling.md#per-cell-status-resultrow_status). |
+| `pipeline_elapsed_seconds` | `float` | Wall time for the whole run. |
+| `step_elapsed_seconds` | `dict[str, float]` | Wall time per step. |
+| `field_specs` | `dict[str, dict[str, Any]]` | Field specs collected from the steps; drives `report()` heuristics. |
 
 | Property | Type | Description |
 |----------|------|-------------|
 | `success_rate` | `float` | Fraction of rows that completed without error (0.0--1.0). |
 | `has_errors` | `bool` | `True` if any rows produced errors. |
+
+| Method | Description |
+|--------|-------------|
+| `summary() -> str` | Short text summary of rows, errors, tokens and time. |
+| `report(output_format="markdown", path=None, disable=None) -> str` | Heuristic run report: enum collapse, numeric clipping, length anomalies, retry storms, cache thrash, refusal patterns, cost outliers. `output_format="html"` gives a self-contained page; `path` also writes it; `disable` takes heuristic codes to skip. See the [report guide](../guides/report.md). |
+| `save(path: str \| Path) -> Path` | Write `data` to `.csv`, `.json` or `.parquet` by extension, creating parent directories. `run(..., output_file=...)` calls this before returning. |
+
+---
+
+## PipelinePlan
+
+```python
+from accrue import PipelinePlan, StepPlan
+```
+
+Returned by `Pipeline.plan()`. Call `summary()` for a readable preview.
+
+```python
+@dataclass
+class PipelinePlan:
+    steps: list[StepPlan]
+    sample_rows: list[dict[str, Any]]
+    sample_outputs: list[dict[str, Any]]
+    sample_errors: list[RowError]
+    total_rows: int
+    sample_size: int
+    sample_cost: CostSummary       # measured on the sample
+    estimated_cost: CostSummary    # extrapolated to total_rows
+
+@dataclass
+class StepPlan:
+    name: str
+    kind: str                      # "llm", "function" or "other"
+    depends_on: list[str] = []
+    model: str | None = None
+    system_prompt: str | None = None         # the static, cacheable half of the prompt
+    response_format: dict[str, Any] | None = None
+```
+
+Both costs are token counts, not money. `prompt_tokens` excludes the cached system prompt, which is in `cache_write_tokens` and `cache_read_tokens`, so price all four token fields. The estimate treats gated (`run_if` / `skip_if`) steps as running on every row, sends batch steps through the Batch API, and counts already-cached rows as zero.
+
+---
+
+## compare
+
+```python
+from accrue import compare, ComparisonResult
+
+compare(
+    a: PipelineResult,
+    b: PipelineResult,
+    *,
+    label_a: str = "A",
+    label_b: str = "B",
+) -> ComparisonResult
+```
+
+Diff two runs, for the prompt-iteration loop. They need not come from the same pipeline; only output fields present in both are compared. See the [compare guide](../guides/compare.md).
+
+| `ComparisonResult` member | Description |
+|---------------------------|-------------|
+| `summary() -> str` | Markdown readout of what changed. |
+| `changed_rows(field=None) -> pd.DataFrame` | Before/after values for rows that differ (one field, or any). A row that errored on one side counts as changed. |
+| `distribution_shift() -> dict[str, FieldChurn]` | Per-field churn: frequency tables for enums, mean/std for numbers, differs-count for the rest. |
+| `cost_delta() -> CostDelta` | Token, cache-hit-rate and wall-time deltas. |
+| `report(output_format="markdown", path=None) -> str` | Full comparison report (`"html"` also works). |
+| `result_a`, `result_b`, `label_a`, `label_b`, `fields` | The inputs and the compared field names. |
+
+---
+
+## merge_runs
+
+```python
+from accrue import merge_runs, MergedResult, Candidate
+
+merge_runs(
+    runs: Sequence[PipelineResult],
+    *,
+    fields: Sequence[str] | None = None,
+    key: Callable[[Any], Any] | Mapping[str, Callable[[Any], Any]] | None = None,
+    resolve: Resolver | Mapping[str, Resolver | Rule] | Rule | None = None,
+) -> MergedResult
+```
+
+Combine two or more independent runs of the same pipeline over the same rows into one answer per cell. Rows are aligned to run 0 as `compare()` aligns them. Each run whose row did not error casts one vote:
+
+- `"majority"` (default for enums, numbers, booleans, dates, JSON, lists and fields with no spec): a strict majority wins; otherwise the earliest of the largest groups is kept and the cell is flagged `needs_review`.
+- `"first"` (default for free-text `String` fields): run 0's answer, unflagged.
+
+`key` normalises values before comparing (one callable, or per field). `resolve` is a rule name, a resolver `(field, candidates: list[Candidate]) -> Candidate | None`, or a mapping of field to either. Raises `ValueError` for fewer than two runs. Give each run its own `cache_dir`, or later runs replay the first from the cache. See the [merge runs guide](../guides/merge-runs.md).
+
+`MergedResult` fields: `data` (merged rows), `agreement` (one row per cell: `row`, `field`, `value`, `votes`, `voters`, `agreed`, `needs_review`, `basis`, `values`), `errored_rows`, `cost` (summed), `elapsed_seconds`, `fields`, `rules`, `runs`. Property `needs_review` (the flagged cells); method `summary()`.
+
+`Candidate(run: int, value: Any, row: dict[str, Any])` is one run's answer as a resolver sees it; `row` is that run's whole output row.
 
 ---
 
@@ -228,7 +347,7 @@ LLMStep(
 | `run_if` | Predicate `(row, prior_results) -> bool`. Step only runs for rows where it returns `True`. Mutually exclusive with `skip_if`. |
 | `skip_if` | Predicate `(row, prior_results) -> bool`. Step is skipped for rows where it returns `True`. Mutually exclusive with `run_if`. |
 | `batch` | Use provider Batch API for this step. Requires `BatchCapableLLMClient`. Mutually exclusive with `grounding`. |
-| `provider_kwargs` | Extra kwargs merged into the provider API call. Escape hatch for provider-specific features (e.g. `{"thinking": {"type": "adaptive"}}`). Not in cache key. |
+| `provider_kwargs` | Extra kwargs merged into the provider API call. Escape hatch for provider-specific features (e.g. `{"output_config": {"effort": "low"}}` for Claude 5.x). Part of the cache key, so changing it re-runs the step. |
 | `attachments` | Name of a row column holding per-row documents (a `Document`, a file path, raw bytes, or a list of them). Rendered as provider document blocks ahead of the user text and excluded from `<row_data>`. Anthropic only. Cache key hashes document bytes, not paths. See the [attachments guide](../guides/attachments.md). |
 | `run_on_upstream_error` | Run this step on a row even when a `depends_on` step ended `"error"` or `"skipped"` there. Default `False`: such rows are skipped, the fields are `None` and the status is `"skipped"`. See [error handling](../guides/error-handling.md#dependents-of-a-failed-cell-are-skipped). |
 
@@ -336,6 +455,9 @@ class StepContext:
     fields: dict[str, dict[str, Any]]
     prior_results: dict[str, Any]
     config: EnrichmentConfig | None = None
+    row_index: int | None = None
+    capture: str = "metadata"
+    on_attempt: Callable[[RowAttemptEvent], Awaitable[None]] | None = None
 ```
 
 | Field | Description |
@@ -344,6 +466,9 @@ class StepContext:
 | `fields` | Resolved field specs for this step only. Always `dict[str, dict]`, even when the constructor received `list[str]`. |
 | `prior_results` | Merged outputs from all dependency steps for the current row. |
 | `config` | Optional `EnrichmentConfig` for reading runtime settings. |
+| `row_index` | Position of the row in the input. |
+| `capture` | The run's run-log capture tier (`"metadata"`, `"prompts"`, `"full"`). |
+| `on_attempt` | Set by the pipeline when an `on_row_attempt` hook is registered; steps call it once per provider attempt. |
 
 ---
 
@@ -403,14 +528,14 @@ class EnrichmentConfig:
 
     # Checkpointing
     enable_checkpointing: bool = False
-    checkpoint_dir: str | None = None
+    checkpoint_dir: str = <state dir>  # absolute path: $XDG_STATE_HOME/accrue, else ~/.local/state/accrue
     auto_resume: bool = True
     checkpoint_interval: int = 0
 
     # Caching
     enable_caching: bool = True
     cache_ttl: int = 3600
-    cache_dir: str = "~/.cache/accrue"  # $XDG_CACHE_HOME/accrue if set
+    cache_dir: str = <cache dir>       # absolute path: $XDG_CACHE_HOME/accrue, else ~/.cache/accrue
 
     # Batch API
     batch_poll_interval: float = 60.0
@@ -431,11 +556,11 @@ class EnrichmentConfig:
 | `log_level` | `"INFO"` | Logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). |
 | `enable_progress_bar` | `True` | Show tqdm progress bar during execution. |
 | `enable_checkpointing` | `False` | Save results after each step for crash recovery. |
-| `checkpoint_dir` | `None` | Directory for checkpoint files. `None` uses a temp directory. |
+| `checkpoint_dir` | `~/.local/state/accrue` | Directory for checkpoint files. `$XDG_STATE_HOME/accrue` when that variable is set. |
 | `auto_resume` | `True` | Automatically resume from checkpoint on re-run. |
 | `checkpoint_interval` | `0` | Save partial step progress every N rows. `0` disables. |
 | `enable_caching` | `True` | Enable input-hash SQLite cache to skip redundant API calls. Set `False` for one-off runs or when you need a guaranteed-fresh result. |
-| `cache_ttl` | `3600` | Cache time-to-live in seconds. |
+| `cache_ttl` | `3600` | Cache time-to-live in seconds. `0` means entries never expire. |
 | `cache_dir` | `~/.cache/accrue` | Directory for `cache.db`. `$XDG_CACHE_HOME/accrue` when that variable is set. |
 | `batch_poll_interval` | `60.0` | Seconds between batch job status checks. |
 | `batch_timeout` | `86400.0` | Maximum seconds to wait for a batch job (default: 24 hours). |
@@ -652,6 +777,19 @@ class FieldSpec(BaseModel):
 
 Use `"default" in spec.model_fields_set` to detect whether `default` was explicitly provided.
 
+### describe_from_specs
+
+```python
+from accrue import describe_from_specs
+
+describe_from_specs(
+    model: type[BaseModel],
+    field_specs: dict[str, FieldSpec | str | dict[str, Any]],
+) -> type[BaseModel]
+```
+
+Returns `model` with each matching field spec written into the property's JSON schema `description` (prompt, format and examples, as `build_json_schema` writes them): a same-named subclass when anything changes, the model itself when nothing does. Use it with `LLMStep(schema=..., structured_outputs=True)`: the constrained decoder reads those descriptions, and a custom schema doesn't get the spec text otherwise (accrue warns when it is missing). Fields whose description already contains the prompt are left alone; names with no matching field are ignored; the input model is not modified.
+
 ### Document
 
 ```python
@@ -713,8 +851,12 @@ class CostSummary(BaseModel):
     total_prompt_tokens: int = 0
     total_completion_tokens: int = 0
     total_tokens: int = 0
+    total_cache_write_tokens: int = 0
+    total_cache_read_tokens: int = 0
     steps: dict[str, StepUsage] = {}
 ```
+
+Token counts only; there are no money fields.
 
 ### StepUsage
 
@@ -725,6 +867,8 @@ class StepUsage(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
     rows_processed: int = 0
     rows_skipped: int = 0
     model: str = ""
@@ -753,6 +897,8 @@ class UsageInfo(BaseModel):
     completion_tokens: int = 0
     total_tokens: int = 0
     model: str = ""
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
 ```
 
 ---
@@ -885,6 +1031,7 @@ from accrue.providers import OpenAIClient
 OpenAIClient(
     api_key: str | None = None,
     base_url: str | None = None,
+    http_client: Any | None = None,
 )
 ```
 
@@ -915,7 +1062,10 @@ Implements `BatchCapableLLMClient` via the Anthropic Message Batches API.
 ```python
 from accrue.providers import GoogleClient
 
-GoogleClient(api_key: str | None = None)
+GoogleClient(
+    api_key: str | None = None,
+    http_client: Any | None = None,
+)
 ```
 
 Adapter for Google Gemini models. Requires `pip install "accrue[google]"`. Falls back to `GOOGLE_API_KEY` env var. Supports the `google_search` grounding tool. Structured outputs disabled when grounding is active (Gemini 2.x limitation).
@@ -933,6 +1083,7 @@ LLMAPIError(
     status_code: int | None = None,
     retry_after: float | None = None,
     is_rate_limit: bool = False,
+    retryable: bool | None = None,
 )
 ```
 
@@ -943,6 +1094,7 @@ Provider-agnostic API error for retry logic. Wraps provider-specific errors so `
 | `status_code` | `int \| None` | HTTP status code (e.g. 429, 500, 408). |
 | `retry_after` | `float \| None` | Seconds to wait before retrying (from `Retry-After` header). |
 | `is_rate_limit` | `bool` | `True` if this is a rate limit error. |
+| `retryable` | `bool` | Whether accrue retries the call. Defaults from the status code (429, 5xx and timeouts retry) unless set explicitly. |
 
 ---
 
@@ -982,6 +1134,45 @@ web_search(
 | `tool_type` | `"web_search"` (GA, $10/1k) or `"web_search_preview"` (legacy, $25/1k). |
 
 Returns `{"__web_context": str, "sources": list[str]}`. On API error, returns empty strings/lists (graceful degradation).
+
+### `setup_logging()`
+
+```python
+from accrue import setup_logging
+
+setup_logging(
+    level: str = "INFO",
+    format_type: Literal["console", "json"] = "console",
+    include_timestamp: bool = True,
+) -> None
+```
+
+Configure logging for the application: coloured console output or JSON lines. Accrue itself only attaches a `NullHandler`, so call this (or configure `logging` yourself) to see its logs.
+
+---
+
+## Field specs from CSV
+
+```python
+from accrue.data import load_fields, FieldManager
+```
+
+### `load_fields()`
+
+```python
+load_fields(csv_path: str, category: str | None = None) -> dict[str, dict[str, Any]]
+```
+
+Load field specs from a CSV, ready for `LLMStep(fields=...)`. `category` keeps only that category's fields.
+
+### FieldManager
+
+```python
+FieldManager(fields_categories_path: str)
+FieldManager.from_csv(csv_path: str) -> FieldManager
+```
+
+Loads field categories from a CSV and gives structured access: `get_categories() -> list[str]`, `get_category_fields(category) -> dict[str, dict[str, Any]]`, `get_field_count(category=None) -> int`, `validate_category(category) -> bool`.
 
 ---
 
@@ -1091,9 +1282,16 @@ from accrue import (
     # Primary API
     Pipeline,
     PipelineResult,
+    PipelinePlan,
+    StepPlan,
     LLMStep,
     FunctionStep,
     EnrichmentConfig,
+    compare,
+    ComparisonResult,
+    merge_runs,
+    MergedResult,
+    Candidate,
 
     # Hooks
     EnrichmentHooks,
@@ -1102,36 +1300,54 @@ from accrue import (
     StepStartEvent,
     StepEndEvent,
     RowCompleteEvent,
+    RowAttemptEvent,
+
+    # Run log
+    JsonlRunLogger,
+    read_prompt_ref,
 
     # Step protocol
     Step,
     StepContext,
     StepResult,
 
+    # Attachments
+    Document,
+
     # Schemas
     FieldSpec,
     GroundingConfig,
-    CostSummary,
+    describe_from_specs,
+
+    # Utilities
+    setup_logging,
+    web_search,
 
     # Batch API
     BatchCapableLLMClient,
+    is_batch_capable,
     BatchRequest,
     BatchResult,
-    is_batch_capable,
 
-    # Utilities
-    web_search,
-
-    # Errors
+    # Results & errors
+    CostSummary,
+    RowError,
     EnrichmentError,
     FieldValidationError,
     StepError,
     PipelineError,
-    RowError,
 
     # Internal runner (power users)
     Enricher,
 )
+```
+
+`accrue.__all__` is the authoritative list, and `tests/public_api_snapshot.json` pins every signature.
+
+### `from accrue.data import ...`
+
+```python
+from accrue.data import FieldManager, load_fields
 ```
 
 ### `from accrue.providers import ...`

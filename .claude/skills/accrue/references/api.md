@@ -1,15 +1,25 @@
 # Accrue API Reference
 
-## Public Exports
+Written for `accrue>=1.6`. Signatures drift between releases, so check the installed package before relying on any line here:
+
+```bash
+python -c "import accrue; print(accrue.__version__); print(sorted(accrue.__all__))"
+python -c "import accrue; help(accrue.Pipeline.run)"
+python -c "import accrue; help(accrue.LLMStep.__init__)"
+```
+
+The project's full reference is `docs/reference/api.md` in the accrue repo.
+
+## Imports
 
 ```python
 from accrue import (
-    Pipeline, PipelineResult, LLMStep, FunctionStep,
-    EnrichmentConfig, EnrichmentHooks, FieldSpec, GroundingConfig,
-    Step, StepContext, StepResult, web_search,
-    CostSummary, RowError, EnrichmentError,
-    BatchCapableLLMClient, BatchRequest, BatchResult,
+    Pipeline, LLMStep, FunctionStep, EnrichmentConfig,   # build and run
+    PipelineResult, CostSummary, RowError,               # results
+    FieldSpec, GroundingConfig, Document, StepContext,   # inputs
+    EnrichmentHooks, web_search, compare, merge_runs, describe_from_specs,
 )
+from accrue.providers import AnthropicClient, GoogleClient, OpenAIClient
 ```
 
 ## Pipeline
@@ -17,36 +27,75 @@ from accrue import (
 ```python
 Pipeline(steps: list[Step])
 ```
-- Validates: no duplicate names, no circular deps, no missing deps
-- Builds execution DAG via topological sort — steps at same level run in parallel
 
-### Pipeline.run()
+Validates on construction: unique step names, every `depends_on` exists, no cycles. Steps at the same DAG level run in parallel.
+
+### `run()`
 
 ```python
-def run(
-    self,
-    data: pd.DataFrame | list[dict[str, Any]],
+pipeline.run(
+    data: pd.DataFrame | list[dict],
     config: EnrichmentConfig | None = None,
     hooks: EnrichmentHooks | None = None,
+    output_file: str | Path | None = None,   # .csv / .json / .parquet, written before run() returns
+    confirm: bool = False,                   # print plan() and ask y/n first
+    *,
+    run_log: bool | str | Path = False,      # True → .accrue/runs/<run_id>.jsonl under the CWD
+    display_key: str | None = None,          # row label column in the run log
+    capture: str = "metadata",               # "prompts" also logs prompt/response bodies (often PII)
 ) -> PipelineResult
 ```
 
-- Sync wrapper around `asyncio.run(self.run_async(...))`
-- Input must be a `pd.DataFrame` or `list[dict]` — load CSVs with `pd.read_csv()` first
-- Returns `PipelineResult`
+- `data` is a DataFrame or `list[dict]`, never a file path. Output type matches input type.
+- Sync wrapper around `run_async()`. Inside a running event loop (Jupyter, FastAPI) use `await pipeline.run_async(...)` (same arguments except `confirm`).
 
-### PipelineResult
+### `plan()`: cost estimate
 
 ```python
-@dataclass
-class PipelineResult:
-    data: pd.DataFrame | list[dict[str, Any]]
-    cost: CostSummary     # .total_tokens, .input_tokens, .output_tokens
-    errors: list[RowError] # row index + error message + step name
+plan = pipeline.plan(data, sample_size=3, config=config)   # -> PipelinePlan
+print(plan.summary())
 ```
 
-Access: `result.data`, `result.cost`, `result.errors`
-Success rate: `1 - len(result.errors) / len(result.data)`
+Runs the first `sample_size` rows for real (paid), then extrapolates their tokens to the full row count. Batch steps submit a real batch, gated steps are extrapolated as if every row passes, and rows already cached count as zero. `plan.estimated_cost` and `plan.sample_cost` are `CostSummary` objects (tokens, not dollars). `plan.steps` is a list of `StepPlan` (`name`, `kind`, `model`, `system_prompt`, `response_format`). Checkpointing is off for the sample, so it never touches the real run's checkpoint.
+
+### `retry_failed()`: heal only the failed cells
+
+```python
+config = EnrichmentConfig(enable_checkpointing=True)
+result = pipeline.run(data, config=config)
+if result.has_errors:
+    result = pipeline.retry_failed(data, config=config)   # same data, same config
+```
+
+Keyword-only filters: `rows=[...]`, `steps=[...]`, `run_log=` (append to the failed run's log), `data_identifier=`. Cells that succeeded are served from the checkpoint; healed cells re-run their dependents for those rows. Raises `PipelineError` if checkpointing is off or no checkpoint matches. Async form: `retry_failed_async()`.
+
+### Other members
+
+- `pipeline.clear_cache(step=None)`: delete cached results (one step, or all). Returns the count. Pass `cache_dir=` if the run used a custom one.
+- `pipeline.step_names`, `pipeline.execution_levels`, `pipeline.get_step(name)`.
+
+## PipelineResult
+
+| Member | Meaning |
+|--------|---------|
+| `data` | Enriched DataFrame or `list[dict]` (matches the input) |
+| `cost` | `CostSummary` of tokens |
+| `errors` | `list[RowError]` (`row_index`, `step_name`, `error`, `error_type`) from this pass |
+| `row_status` | DataFrame, one column per step, values `"ok"` / `"error"` / `"skipped"` |
+| `success_rate`, `has_errors` | Properties |
+| `pipeline_elapsed_seconds`, `step_elapsed_seconds` | Timing |
+| `summary()` | Short text summary |
+| `report(output_format="markdown", path=None, disable=None)` | Heuristic run report: enum collapse, numeric clipping, length anomalies, retry storms, cache thrash, refusal patterns, cost outliers. `"html"` also works |
+| `save(path)` | Write `.csv` / `.json` / `.parquet` |
+
+```python
+failed = result.row_status.eq("error").any(axis=1)
+print(f"{failed.sum()} of {len(failed)} rows had a failure")
+```
+
+### CostSummary
+
+Token counts only: `total_prompt_tokens`, `total_completion_tokens`, `total_tokens`, `total_cache_write_tokens`, `total_cache_read_tokens`, and `steps: dict[str, StepUsage]`. Each `StepUsage` has `model`, `prompt_tokens`, `completion_tokens`, `cache_read_tokens`, `cache_write_tokens`, `rows_processed`, `rows_skipped`, `cache_hits`, `cache_misses`, `execution_mode`, `batch_ids`. `prompt_tokens` excludes the cache tokens, so price all four token fields to get dollars.
 
 ## LLMStep
 
@@ -55,184 +104,194 @@ LLMStep(
     name: str,
     fields: list[str] | dict[str, str | dict],
     depends_on: list[str] | None = None,
-    model: str = "gpt-4.1-mini",
-    temperature: float | None = None,        # Overrides config; default from config is 0.2
-    max_tokens: int | None = None,           # Overrides config; default from config is 4000
-    system_prompt: str | None = None,        # Fully replaces auto-generated prompt
-    system_prompt_header: str | None = None, # Injected into auto-generated prompt
-    api_key: str | None = None,              # Provider API key
-    base_url: str | None = None,             # OpenAI-compatible endpoint
-    client: LLMClient | None = None,         # Pre-configured provider client
-    schema: Type[BaseModel] = EnrichmentResult,  # Custom Pydantic validation
-    max_retries: int = 2,
-    cache: bool = True,                      # Per-step cache toggle
-    structured_outputs: bool | None = None,  # None = auto-detect
+    model: str = "gpt-4.1-mini",              # claude-* → Anthropic, gemini-* → Google, else OpenAI
+    temperature: float | None = None,         # falls back to config.temperature (0.2); not sent where the model rejects it
+    max_tokens: int | None = None,            # falls back to config.max_tokens (4000)
+    system_prompt: str | None = None,         # replaces the generated system prompt entirely
+    system_prompt_header: str | None = None,  # adds a Context section to the generated prompt
+    api_key: str | None = None,
+    base_url: str | None = None,              # OpenAI-compatible endpoint (Ollama, Groq, ...)
+    client: LLMClient | None = None,          # pre-configured client; overrides api_key/base_url
+    schema: type[BaseModel] = EnrichmentResult,
+    max_retries: int = 2,                     # parse/validation retries per call
+    cache: bool = True,
+    structured_outputs: bool | None = None,   # None = auto-detect
     grounding: bool | dict | GroundingConfig | None = None,
-    sources_field: str | None = "sources",   # Where citations go; None to suppress
-    run_if: Callable | None = None,          # (row, prior_results) -> bool
-    skip_if: Callable | None = None,         # (row, prior_results) -> bool; mutually exclusive with run_if
-    batch: bool = False,                     # Use provider batch API
-    provider_kwargs: dict[str, Any] | None = None,  # Escape hatch; merged into API call; NOT in cache key
+    sources_field: str | None = "sources",    # citations field when grounded; None to drop
+    run_if: Callable | None = None,           # (row, prior_results) -> bool
+    skip_if: Callable | None = None,          # mutually exclusive with run_if
+    batch: bool = False,                      # provider batch API; not with grounding
+    provider_kwargs: dict | None = None,      # merged into the API call; part of the cache key
+    attachments: str | None = None,           # column holding Document / path / bytes / list (Anthropic only)
+    run_on_upstream_error: bool = False,      # run even if a depends_on step failed on this row
 )
 ```
 
-### System Prompt Tiers
+### Prompt tiers
 
-1. **Default** — Auto-generated from field specs + row data. No config needed.
-2. **`system_prompt_header`** — Injected as context within auto-generated prompt. Use for domain knowledge.
-3. **`system_prompt`** — Fully replaces auto-generated prompt. You must instruct LLM to return JSON matching field names.
+1. **Default**: generated from the field specs, with row data in a `<row_data>` block of the user message. Columns are not referenced by name in prompts; the model sees the whole row.
+2. **`system_prompt_header`**: domain context injected into the generated prompt. Use this most of the time.
+3. **`system_prompt`**: replaces the generated prompt. You must tell the model to return JSON with the field names. `system_prompt_header` is ignored when this is set.
 
-`system_prompt_header` is ignored when `system_prompt` is set.
+### Structured outputs
+
+With dict field specs, OpenAI, Anthropic and Gemini get a strict JSON schema built from the specs (enums enforced by the decoder). `list[str]` fields, `base_url` gateways and unknown clients get `json_object`. Grounding on Anthropic or Google turns the strict schema off for that step.
+
+### Custom `schema=`
+
+A Pydantic model validates each response. With `structured_outputs=True` it is also sent as the strict schema. The decoder reads each property's description, so copy the spec prompts in:
+
+```python
+from pydantic import BaseModel
+from accrue import LLMStep, describe_from_specs
+
+class Company(BaseModel):
+    industry: str
+    employees: int | None
+
+specs = {"industry": "Primary industry", "employees": "Estimated headcount, or null"}
+LLMStep("firmo", fields=specs, model="claude-haiku-5-5", max_tokens=16000,
+        schema=describe_from_specs(Company, specs), structured_outputs=True)
+```
 
 ## FunctionStep
 
 ```python
 FunctionStep(
     name: str,
-    fn: Callable,           # async def fn(row: dict, context: StepContext) -> dict
-    fields: list[str],      # Field names this step produces
+    fn: Callable,                 # fn(ctx: StepContext) -> dict, sync or async
+    fields: list[str],            # names only; output keys not listed are dropped
     depends_on: list[str] | None = None,
     cache: bool = True,
-    cache_version: str | None = None,  # Bump to invalidate cache
+    cache_version: str | None = None,   # bump when fn's logic changes
     run_if: Callable | None = None,
     skip_if: Callable | None = None,
+    run_on_upstream_error: bool = False,
 )
 ```
 
-Use for: data cleaning, API calls, computations, validation — anything that's not an LLM call.
+`fn` takes **one argument**, a `StepContext`. Sync functions run in a thread.
+
+### StepContext
+
+Frozen dataclass: `row` (the input row), `prior_results` (merged outputs of the `depends_on` steps for this row, `__` fields included), `fields` (this step's field specs), `config`, `row_index`.
 
 ## EnrichmentConfig
 
 ```python
 EnrichmentConfig(
-    # LLM
-    max_tokens: int = 4000,
-    temperature: float = 0.2,
-    # Concurrency
-    max_workers: int = 10,
-    # Fields
-    overwrite_fields: bool = False,
-    # Reliability
-    max_retries: int = 3,
-    retry_base_delay: float = 1.0,
-    on_error: str = "continue",        # "continue" | "raise"
-    # Logging
-    log_level: str = "INFO",
-    enable_progress_bar: bool = True,
-    # Checkpointing
-    enable_checkpointing: bool = False,
-    checkpoint_dir: str | None = None,
-    auto_resume: bool = True,
-    # Caching
-    enable_caching: bool = False,
-    cache_ttl: int = 3600,             # Seconds
-    cache_dir: str = ".accrue",
-    checkpoint_interval: int = 0,
-    # Batch API
-    batch_poll_interval: float = 60.0,
-    batch_timeout: float = 86400.0,    # 24 hours
-    batch_max_requests: int = 50000,
+    max_tokens=4000, temperature=0.2, max_workers=10,
+    overwrite_fields=False,            # keep existing non-empty values in the input
+    max_retries=3, retry_base_delay=1.0,
+    on_error="continue",               # or "raise"
+    log_level="INFO", enable_progress_bar=True,
+    enable_checkpointing=False,
+    checkpoint_dir=...,                # default ~/.local/state/accrue (or $XDG_STATE_HOME/accrue)
+    auto_resume=True, checkpoint_interval=0,
+    enable_caching=True,               # on by default
+    cache_ttl=3600,                    # seconds; 0 = never expire
+    cache_dir=...,                     # default ~/.cache/accrue (or $XDG_CACHE_HOME/accrue)
+    batch_poll_interval=60.0, batch_timeout=86400.0,
+    batch_max_requests=50000,
+    batch_max_bytes=None,              # None = the client's limit (Anthropic 256 MB, OpenAI 200 MB)
 )
 ```
 
-**Important:** `enable_caching` on config is the global toggle. `cache` on LLMStep/FunctionStep is per-step. Both must be True for caching to work. Steps default to `cache=True`, so typically you just set `enable_caching=True` on config.
+Presets: `EnrichmentConfig.for_development()`, `for_production()`, `for_server()`, `for_batch()`.
 
-## FieldSpec (7 keys)
+Caching needs both `config.enable_caching` and the step's `cache` (both default `True`). The LLM cache key covers the row, prior results, field specs, model, the step's `temperature` / `max_tokens`, prompts, grounding, schema and `provider_kwargs`.
+
+## FieldSpec
 
 ```python
-class FieldSpec(BaseModel):
-    prompt: str                    # Required. Extraction instruction.
-    type: str = "String"           # String | Number | Boolean | Date | List[String] | JSON
-    format: str | None = None      # Output format pattern, e.g. "$X.XB", "YYYY-MM-DD"
-    enum: list[str] | None = None  # Constrained values. LLM must pick from this set.
-    examples: list[str] | None     # Good output examples
-    bad_examples: list[str] | None # Anti-patterns to avoid
-    default: Any = None            # Fallback for LLM refusals ("N/A", "Unable to determine")
+{
+    "prompt": "...",                   # required
+    "type": "String",                  # String | Number | Boolean | Date | List[String] | JSON
+    "format": "YYYY-MM-DD",            # output pattern
+    "enum": ["A", "B", "Other"],       # allowed values
+    "examples": ["..."],
+    "bad_examples": ["..."],
+    "default": None,                   # replaces refusal phrases ("N/A", "unknown", ...)
+}
 ```
 
-**Shorthand forms:**
-- String value → `{"prompt": "the string"}`
-- Dict value → Full FieldSpec
-- List of strings → Field names only (no specs, prompts come from context)
+Shorthand: `{"field": "prompt text"}` is `{"field": {"prompt": "prompt text"}}`. `fields=["a", "b"]` names fields with no specs. Unknown keys are rejected when the step is built (a pydantic `ValidationError`).
 
 ## GroundingConfig
 
 ```python
-GroundingConfig(
-    allowed_domains: list[str] | None = None,   # Restrict web search to these domains
-    blocked_domains: list[str] | None = None,
-    user_location: dict[str, str] | None = None, # {"country": "US", "city": "San Francisco"}
-    max_searches: int | None = None,
-    provider_kwargs: dict[str, Any] | None = None,
-)
+GroundingConfig(allowed_domains=None, blocked_domains=None,
+                user_location=None, max_searches=None, provider_kwargs=None)
 ```
 
-Shorthand: `grounding=True` → `GroundingConfig()` with all defaults.
+`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. OpenAI ignores `blocked_domains` and Google ignores `allowed_domains`, each with a warning.
 
-**Provider behavior:**
-- OpenAI: Responses API web search tool
-- Anthropic: Citations (document-grounded, not web search)
-- Google: Google Search grounding
-- **Grounding disables structured outputs on Anthropic/Google.** OpenAI is unaffected.
-
-## EnrichmentHooks
+## Document (attachments)
 
 ```python
-EnrichmentHooks(
-    on_pipeline_start: Callable[[PipelineStartEvent], Any] | None = None,
-    on_pipeline_end: Callable[[PipelineEndEvent], Any] | None = None,
-    on_step_start: Callable[[StepStartEvent], Any] | None = None,
-    on_step_end: Callable[[StepEndEvent], Any] | None = None,
-    on_row_complete: Callable[[RowCompleteEvent], Any] | None = None,
-)
+from accrue import Document
+Document.from_path("contract.pdf")            # or Document(data=b"...", media_type="application/pdf", title=None)
 ```
 
-Sync and async callables both work. Hook errors are caught and logged — never crash the pipeline.
+A step with `attachments="files"` reads that column per row (a `Document`, a path, bytes, or a list of them), sends them as document blocks and leaves the column out of `<row_data>`. Anthropic only. A row missing the column raises `StepError`. The cache key hashes the bytes, not the path.
 
-## Conditional Steps
+## Conditional steps
 
 ```python
-# Predicate signature
-def predicate(row: dict, prior_results: dict) -> bool
-
-# Usage
-LLMStep("deep_dive",
-    fields={...},
-    depends_on=["classify"],
-    run_if=lambda row, prior: prior.get("tier") == "enterprise",
-)
+LLMStep("deep_dive", fields={...}, depends_on=["classify"],
+        run_if=lambda row, prior: prior.get("tier") == "Enterprise")
 ```
 
-- `run_if` and `skip_if` are mutually exclusive
-- Predicates run before cache checks — skipped rows never hit cache or API
-- Skipped rows get `None` or the field's `default` value
+- Predicates take `(row, prior_results)` and may be async.
+- Rows a predicate skips get each field's `default` (or `None`) and read `"skipped"` in `row_status`.
+- Dependents of a skipped or failed cell are skipped too, with `None` fields (not defaults), unless they set `run_on_upstream_error=True`.
 
-## Internal Fields (__ prefix)
+## Internal fields (`__` prefix)
 
-Fields prefixed with `__` are passed between steps but filtered from final output:
+`__name` fields flow to later steps through `prior_results` but are dropped from the output.
+
+## web_search()
 
 ```python
-LLMStep("research",
-    fields={"__company_context": "Detailed company background for later steps"},
-)
-LLMStep("qualify",
-    fields={"icp_fit": "Qualify based on company context"},
-    depends_on=["research"],
-    # __company_context is available in prior_results but won't appear in output
-)
+web_search(query: str, *, model="gpt-4.1-mini", search_context_size="medium",
+           api_key=None, include_sources=True, user_location=None,
+           allowed_domains=None, tool_type="web_search")
 ```
 
-## web_search() Factory
+Returns an **async function for `FunctionStep`**, not a step. `query` is formatted with the row and prior results. It uses OpenAI's Responses web search (needs `OPENAI_API_KEY`) whatever the downstream model, and returns `{"__web_context": ..., "sources": [...]}`:
 
 ```python
-from accrue import web_search
-
-step = web_search(
-    name="find_info",
-    query_template="What does {company_name} do?",
-    fields={"answer": "Company description"},
-    model="gpt-4.1-mini",
-)
+FunctionStep("research", fn=web_search("Recent news about {company}"),
+             fields=["__web_context", "sources"])
 ```
 
-Convenience factory that returns an LLMStep with grounding pre-configured.
+On an API error it logs a warning and returns empty context.
+
+## Hooks
+
+```python
+EnrichmentHooks(on_pipeline_start=None, on_pipeline_end=None, on_step_start=None,
+                on_step_end=None, on_row_complete=None, on_row_attempt=None)
+```
+
+Sync or async callables. Hook errors are logged, never raised. `on_row_attempt` fires per LLM attempt (retries included).
+
+## Run log and `accrue watch`
+
+`run(..., run_log=True)` writes an append-only JSONL stream to `.accrue/runs/<run_id>.jsonl`. Run `accrue watch` (from `pip install "accrue[ui]"`) to follow it in a live dashboard. `JsonlRunLogger` writes the same log from hooks, for custom wiring.
+
+## Comparing and merging runs
+
+```python
+diff = accrue.compare(result_a, result_b, label_a="v1", label_b="v2")
+print(diff.summary()); diff.changed_rows("industry"); diff.report(path="diff.md")
+
+merged = accrue.merge_runs([r1, r2, r3])      # per-cell vote across independent runs
+merged.data; merged.needs_review; print(merged.summary())
+```
+
+`merge_runs` needs independent runs: give each its own `cache_dir`, or run 2 replays run 1 from the cache. Majority vote for enums, numbers, booleans, dates, lists and JSON; run 0's answer for free-text strings. `key=` normalises values before comparing; `resolve=` takes a rule name or a resolver.
+
+## Errors
+
+`EnrichmentError` is the base; `FieldValidationError`, `StepError`, `PipelineError` and `ConfigurationError` (from `accrue.core.exceptions`) subclass it. `RowError` is a record in `result.errors`, not an exception. Provider failures are `accrue.providers.LLMAPIError` (`status_code`, `retryable`).

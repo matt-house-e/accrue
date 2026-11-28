@@ -21,17 +21,18 @@ def test_provider_kwargs():
         client = AnthropicClient()
 
         # Test 1: provider_kwargs with thinking
-        print("Test 1: provider_kwargs with extended thinking", flush=True)
+        print("Test 1: provider_kwargs with adaptive thinking", flush=True)
         resp = await client.complete(
             messages=[
                 {"role": "system", "content": "Return JSON with key answer"},
                 {"role": "user", "content": 'What is 15 * 23? Return {"answer": N}'},
             ],
-            model="claude-haiku-4-5-20251001",
+            model="claude-haiku-5-5",
             temperature=1,  # thinking requires temperature=1
             max_tokens=8000,
             provider_kwargs={
-                "thinking": {"type": "enabled", "budget_tokens": 2000},
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": "low"},
             },
         )
         print(f"  Response: {resp.content[:100]}", flush=True)
@@ -48,7 +49,7 @@ def test_provider_kwargs():
                     {"role": "system", "content": long_system},
                     {"role": "user", "content": f'What is {i + 1}+1? Return {{"answer": N}}'},
                 ],
-                model="claude-haiku-4-5-20251001",
+                model="claude-haiku-5-5",
                 temperature=0,
                 max_tokens=100,
             )
@@ -70,7 +71,7 @@ def test_provider_kwargs():
                             "enum": ["Tech", "Finance", "Other"],
                         }
                     },
-                    model="claude-haiku-4-5-20251001",
+                    model="claude-haiku-5-5",
                     client=AnthropicClient(),
                     provider_kwargs={"metadata": {"user_id": "test-123"}},
                 )

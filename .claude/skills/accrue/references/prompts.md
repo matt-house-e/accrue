@@ -7,10 +7,10 @@ Structure enrichment prompts with these components:
 1. **Specifics** — What exact output you want (field names, formats, constraints)
 2. **Persona** — Role context via `system_prompt_header` ("You are a B2B sales analyst...")
 3. **Instructions** — Step-by-step extraction rules, decision criteria, fallback behavior
-4. **Context** — Row data injected automatically via `{column_name}` placeholders
+4. **Context** — Row data, added automatically: every column goes into a `<row_data>` block of the user message, and outputs of `depends_on` steps follow it. There are no `{column}` placeholders; refer to columns by name in plain words ("the company in the `name` column")
 5. **Examples** — Few-shot via `examples` and `bad_examples` in field specs
 
-In Accrue, most of this is handled by the field spec system. The LLM receives an auto-generated prompt containing all field definitions. Use `system_prompt_header` for additional context.
+In Accrue, most of this is handled by the field spec system. The LLM receives a generated prompt containing all field definitions. Use `system_prompt_header` for additional context. It is the same for every row, which is what lets providers cache the system prompt; row-specific instructions belong in the field prompts. To see the exact prompt a step sends, run `pipeline.plan(...)` and read `plan.steps[i].system_prompt`.
 
 ## Model-Specific Guidance
 
@@ -43,7 +43,8 @@ IMPORTANT: Return null for any field where you lack confidence."""
 - **XML tags preferred.** Claude responds well to `<instructions>`, `<context>`, `<output_format>` tags.
 - **Less repetition needed.** Claude follows complex instructions well without sandwiching.
 - **System prompt for persona.** Claude uses system prompt role-setting effectively.
-- **Prompt caching is automatic** in Accrue — system messages get `cache_control`.
+- **Claude 5.x thinks before answering** by default. Don't ask for step-by-step reasoning in a field; it costs output tokens twice. Steer depth with `effort` instead (see providers.md).
+- **Prompt caching is automatic** in Accrue: the system message gets `cache_control`.
 
 **Good Claude enrichment prompt style:**
 ```python
@@ -141,7 +142,7 @@ LLMStep("classify",
         },
     },
     model="gpt-4.1-nano",  # Simple classification = cheapest model
-    temperature=0.0,         # Deterministic
+    temperature=0.0,         # Deterministic (not accepted by Claude 5.x)
 )
 ```
 

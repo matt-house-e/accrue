@@ -49,24 +49,25 @@ def test_thinking_models():
         assert "3" in resp.content, f"Expected 3 r's in strawberry: {resp.content}"
         print("  ✓ Adaptive thinking works — correct answer", flush=True)
 
-        # ── Test 2: Extended thinking with budget (Haiku 4.5) ─────────────
-        print("\nTest 2: Extended thinking with budget (claude-haiku-4-5)", flush=True)
+        # ── Test 2: Adaptive thinking with low effort (Haiku 5.5) ─────────────
+        print("\nTest 2: Adaptive thinking with low effort (claude-haiku-5-5)", flush=True)
         resp2 = await client.complete(
             messages=[
                 {"role": "system", "content": "Return valid JSON with key 'answer'."},
                 {"role": "user", "content": 'What is 17 * 29? Return {"answer": N}'},
             ],
-            model="claude-haiku-4-5-20251001",
+            model="claude-haiku-5-5",
             temperature=1,
             max_tokens=8000,
             provider_kwargs={
-                "thinking": {"type": "enabled", "budget_tokens": 2000},
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": "low"},
             },
         )
         print(f"  Response: {resp2.content[:120]}", flush=True)
         print(f"  Tokens: total={resp2.usage.total_tokens}", flush=True)
         assert "493" in resp2.content, f"Expected 493: {resp2.content}"
-        print("  ✓ Extended thinking with budget works", flush=True)
+        print("  ✓ Adaptive thinking with low effort works", flush=True)
 
         # ── Test 3: Adaptive thinking through Pipeline.run() ──────────────
         print("\nTest 3: Pipeline with adaptive thinking (claude-sonnet-4-6)", flush=True)
@@ -113,7 +114,7 @@ def test_thinking_models():
         print("  ✓ Pipeline with adaptive thinking works", flush=True)
 
         # ── Test 4: Thinking + batch mode ─────────────────────────────────
-        print("\nTest 4: Batch + thinking (claude-haiku-4-5)", flush=True)
+        print("\nTest 4: Batch + thinking (claude-haiku-5-5)", flush=True)
         batch_pipeline = Pipeline(
             [
                 LLMStep(
@@ -124,13 +125,14 @@ def test_thinking_models():
                             "type": "String",
                         },
                     },
-                    model="claude-haiku-4-5-20251001",
+                    model="claude-haiku-5-5",
                     client=AnthropicClient(),
                     temperature=1,
                     max_tokens=8000,
                     batch=True,
                     provider_kwargs={
-                        "thinking": {"type": "enabled", "budget_tokens": 2000},
+                        "thinking": {"type": "adaptive"},
+                        "output_config": {"effort": "low"},
                     },
                 )
             ]
