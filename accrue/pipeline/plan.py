@@ -210,8 +210,10 @@ def extrapolate_cost(sample_cost: CostSummary, total_rows: int) -> CostSummary:
     for name, usage in sample_cost.steps.items():
         # Rows that actually consumed tokens: cache misses when caching is on,
         # else every processed row (caching off reports misses as 0).
-        executed = usage.cache_misses or usage.rows_processed
-        if executed > 0:
+        executed = usage.cache_misses or usage.rows_processed - usage.cache_hits
+        # Failed rows count too if they were billed, but not alone: a sample with
+        # no success is unestimated.
+        if usage.rows_processed > 0:
             executed += usage._billed_failed_rows
         if executed <= 0:
             scaled = StepUsage(model=usage.model, rows_processed=total_rows)

@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `result.cost` includes batch answers that were billed but unusable and re-sent in realtime. (#242)
-- A batch row's realtime fallback no longer fails with a `TypeError` over `provider_kwargs`: OpenAI effort, verbosity, output format and token limits work in either spelling on both routes, and so do `top_p` and other unnamed body fields on Anthropic. (#243)
+- A batch row's realtime fallback no longer fails with a `TypeError` over `provider_kwargs`: OpenAI effort, verbosity, output format and token limits work in either spelling on both routes, and Anthropic body fields the SDK doesn't name reach the API. (#243)
 - Switching `structured_outputs` re-runs a step that uses the generated prompt. The cache used to return the old answer. (#236)
 - Grounded OpenAI steps no longer fail when a reasoning item has no content (or annotations are null), and an unrelated `TypeError` from a client is no longer reported as a client without `tools` support. (#247)
 
