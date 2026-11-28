@@ -114,3 +114,8 @@ jobs:
             "$EXECUTION_FILE") || exit 0
           echo "Claude review: $line"
           echo "Claude review: $line" >> "$GITHUB_STEP_SUMMARY"
+          # On an error the result text is the error message (e.g. an API error),
+          # which the action's own log hides.
+          jq -r '[.[] | select(.type == "result")] | last
+            | select(.is_error == true) | (.result // .subtype // "") | tostring | .[0:500]' \
+            "$EXECUTION_FILE" | sed 's/^/Claude review error: /' || true
