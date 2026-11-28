@@ -70,7 +70,7 @@ pip install -e ".[docs]" && mkdocs build --strict   # Build the docs site into s
 ## Git Workflow
 
 - **`main`** — Production-ready code
-- **`feature/description`** — Feature branches
+- **`<type>/<issue>-<slug>`** — Work branches, e.g. `fix/192-google-http-client` (no issue: `<type>/<slug>`)
 
 ### Commit Format
 ```
@@ -81,7 +81,7 @@ type: Brief description
 
 Co-Authored-By: Claude <noreply@anthropic.com>
 ```
-Types: `feat`, `fix`, `docs`, `refactor`, `test`
+Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `release`. Branches use the first six.
 
 ### What Gets Committed
 - Source code (`accrue/`), Tests (`tests/`), Examples (`examples/`), Docs (`.md`)

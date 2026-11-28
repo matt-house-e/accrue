@@ -9,12 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **The `/accrue` Claude Code skill and the API reference match the 1.6 API**, including Claude 5.x models, `plan()` cost estimates and checks against the installed package. (#191)
+- **Docs: `provider_kwargs` is part of the cache key**, as the code has it (the docs said it wasn't). The providers guide also shows a proxy `http_client` that works with `httpx2` or `httpx`, and the `/accrue` skill's OpenAI and Gemini models and prices are current. (#202)
 
 ### Fixed
 - **`GoogleClient(http_client=...)` works.** It passed the client as `http_options={"client": ...}`, which google-genai rejects with a `ValidationError`; it now uses `httpx_async_client`. The `google` extra now needs `google-genai>=1.46.0`, the first release with that option. (#192)
 - **Gemini 5xx and 429 errors are retried.** google-genai's `ServerError` and `ClientError` were classified with no status code, so a 500 or 503 was never retried. They now carry their HTTP status; 408, 429 and 5xx are retryable. (#193)
 - **Cached and thinking tokens are counted for OpenAI and Gemini.** OpenAI `cached_tokens` (and `cache_write_tokens`, where the SDK reports it) and Gemini `cached_content_token_count` now fill the cache-token fields instead of `prompt_tokens`, and Gemini `thoughts_token_count` counts as output. (#194)
 - **OpenAI reasoning models no longer get `temperature`.** It is left out for the o-series and GPT-5 onwards (not `-chat` variants), which reject it, and their batch requests send `max_completion_tokens`; `provider_kwargs={"temperature": ...}` still forces it. (#195)
+- **OpenAI's `chat-latest` no longer gets `temperature`.** It rejects any value but the default, unlike the retired `gpt-5.x-chat-latest` models it replaced. (#202)
 
 ## [1.6.0] - 2026-11-28
 

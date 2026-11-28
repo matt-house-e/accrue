@@ -190,7 +190,7 @@ class TestProviderAutoDetect:
         step = LLMStep(
             name="s",
             fields=["f"],
-            model="claude-haiku-4-5-20251001",
+            model="claude-haiku-5-5",
             api_key="k",
         )
         assert isinstance(step._resolve_client(), AnthropicClient)
@@ -217,7 +217,7 @@ class TestProviderAutoDetect:
         step = LLMStep(
             name="s",
             fields=["f"],
-            model="claude-haiku-4-5-20251001",
+            model="claude-haiku-5-5",
             base_url="http://localhost:8080/v1",
             api_key="k",
         )
@@ -228,7 +228,7 @@ class TestProviderAutoDetect:
         step = LLMStep(
             name="s",
             fields=["f"],
-            model="claude-haiku-4-5-20251001",
+            model="claude-haiku-5-5",
             client=mock_client,
         )
         assert step._resolve_client() is mock_client
@@ -238,7 +238,7 @@ class TestProviderAutoDetect:
         step = LLMStep(
             name="s",
             fields=["f"],
-            model="claude-haiku-4-5-20251001",
+            model="claude-haiku-5-5",
             api_key="k",
         )
         with pytest.raises(ImportError, match="pip install 'accrue\\[anthropic\\]'"):

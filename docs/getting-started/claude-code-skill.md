@@ -55,7 +55,7 @@ The skill decides whether your enrichment needs one step or multiple, and recomm
 
 The skill picks settings with rationale:
 
-- **Model** -- `gpt-4.1-mini` for most enrichment, cheaper/bigger models when appropriate
+- **Model** -- `gpt-6-luna` or `claude-haiku-5-5` for most enrichment, cheaper/bigger models when appropriate
 - **Grounding** -- Web search for time-sensitive or niche data, skipped for classification
 - **Workers** -- Based on row count and API tier
 - **Cache & checkpoint** -- Always recommended
@@ -76,8 +76,8 @@ Output: enriched_accounts.csv
 ### Pipeline
 | Step             | Model         | Grounding | Condition              | Est. Cost |
 |------------------|---------------|-----------|------------------------|-----------|
-| classify         | gpt-4.1-nano  | No        | All rows               | ~$0.05    |
-| deep_research    | gpt-4.1-mini  | Web search| icp_fit == "Strong Fit"| ~$0.12    |
+| classify         | gpt-6-luna    | No        | All rows               | ~$0.05    |
+| deep_research    | gpt-6.2-sol   | Web search| icp_fit == "Strong Fit"| ~$0.12    |
 
 ### Configuration
 Workers: 10 | Cache: ON | Checkpoint: ON | Batch: No
@@ -115,7 +115,7 @@ The skill will:
 1. Read your CSV, note it has 200 rows with company_name and website columns
 2. Propose an "account qualification" field set (industry, size, tech signals, ICP fit)
 3. Recommend a 2-step gate pattern: cheap classifier → detailed research on strong fits
-4. Pick gpt-4.1-mini with grounding for the research step
+4. Pick gpt-6.2-sol with grounding for the research step
 5. Present a cost estimate (~$0.30) and configuration summary
 6. Write enrich.py with caching enabled, suggest testing on 10 rows first
 ```

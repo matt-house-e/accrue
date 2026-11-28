@@ -94,7 +94,7 @@ LLMStep("qualify",
             "bad_examples": ["Stripe is a company that does payments and stuff"],
         },
     },
-    model="gpt-4.1-mini",
+    model="gpt-6-luna",
 )
 ```
 
@@ -141,8 +141,7 @@ LLMStep("classify",
             "type": "Number",
         },
     },
-    model="gpt-4.1-nano",  # Simple classification = cheapest model
-    temperature=0.0,         # Deterministic (not accepted by Claude 5.x)
+    model="gpt-6-luna",  # Simple classification = cheapest model
 )
 ```
 

@@ -22,8 +22,8 @@ Re-running the same pipeline with the same data skips cached rows entirely. No A
 ### How it works
 
 - Results are stored in a SQLite database at `~/.cache/accrue/cache.db` (`$XDG_CACHE_HOME/accrue/cache.db` when that is set) (WAL mode for concurrent access).
-- Each cached entry is keyed by a SHA-256 hash of: step name, row data, prior results from dependency steps, field specs, model name, and temperature.
-- Change a prompt, add a field, switch models, or adjust temperature and the cache auto-invalidates (different hash).
+- Each cached entry is keyed by a SHA-256 hash of the step's inputs and settings: step name, row data, prior results from dependency steps, field specs, model, prompts and `provider_kwargs`, among others (full list under [What is in the cache key](#what-is-in-the-cache-key)).
+- Change a prompt, add a field, switch models, or adjust temperature or `provider_kwargs` and the cache auto-invalidates (different hash).
 - TTL: default 3600 seconds (1 hour). Expired entries are lazily deleted on next read.
 
 ### Configuration
@@ -44,10 +44,13 @@ For LLMStep:
 - Prior results (merged outputs from dependency steps)
 - Field specs (prompts, types, formats, enums, examples, bad_examples, defaults)
 - Model name
-- Temperature
+- Temperature and `max_tokens`
 - System prompt (hashed)
 - System prompt header (hashed)
-- Grounding config (domains, location, max_searches)
+- Grounding config (domains, location, max_searches, its `provider_kwargs`)
+- Output schema
+- `provider_kwargs` (so changing thinking mode or effort level re-runs the step)
+- Attachments (hashed by content, not path)
 
 For FunctionStep:
 - Step name
@@ -60,7 +63,6 @@ For FunctionStep:
 These can be changed without invalidating cached results:
 
 - `sources_field` -- change the citation output field name freely.
-- `provider_kwargs` -- iterate on thinking mode, effort level, etc.
 - Hook configuration.
 - `max_workers`, `max_retries`, and other runtime config.
 
@@ -205,7 +207,7 @@ EnrichmentConfig.for_batch()        # Batch API settings with caching and checkp
 ## Gotchas
 
 - Caching is on by default (`enable_caching=True`). To run without caching — typically for one-off runs or when you need a guaranteed-fresh result — pass `EnrichmentConfig(enable_caching=False)`. The `cache=True` default on individual steps only means "this step is cacheable"; it does not by itself enable or disable the cache system.
-- `cache_version` is a FunctionStep feature. LLMStep cache keys are derived from prompts, model, temperature, and field specs, so they auto-invalidate when those change. There is no `cache_version` on LLMStep.
+- `cache_version` is a FunctionStep feature. LLMStep cache keys are derived from prompts, model, temperature, field specs, `provider_kwargs` and the rest of the step's settings, so they auto-invalidate when those change. There is no `cache_version` on LLMStep.
 - Cache TTL is checked lazily on read. Expired entries are not proactively deleted. Call `CacheManager.cleanup_expired()` if you need to reclaim disk space.
 - The default cache directory is outside the project. If you point `cache_dir` inside it (e.g. `.accrue/`), add that directory to your `.gitignore`.
 - Checkpoint files are identified by a combination of data identifier and category. The default data identifier covers the input's **columns, row count, and a digest of the first and last five rows' values** -- so changing the data invalidates the checkpoint and the next run starts fresh. That is deliberate: `checkpoint_dir` defaults to one global state directory, and a shape-only identifier meant two unrelated datasets with the same columns and row count resolved to the *same* file, silently serving one dataset's enrichments to the other. Pass an explicit `data_identifier=` to `run()` / `retry_failed()` if you need a checkpoint to survive edits to the data.

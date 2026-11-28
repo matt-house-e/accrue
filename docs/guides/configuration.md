@@ -121,7 +121,7 @@ config = EnrichmentConfig(
 )
 ```
 
-Note: `provider_kwargs` and `sources_field` are intentionally excluded from the cache key. Changing these between runs does not invalidate cached results.
+Note: `sources_field` is excluded from the cache key, so changing it does not invalidate cached results. `provider_kwargs` is part of the key, so changing it re-runs the step.
 
 ## Checkpointing
 

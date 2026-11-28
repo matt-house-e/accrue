@@ -147,9 +147,9 @@ Summarise what you found in two or three lines. If a fetch fails, use [providers
 
 | Use case | Model | Why |
 |----------|-------|-----|
-| Default, most enrichment | `gpt-4.1-mini` | Accrue's default; good cost/quality for structured extraction |
-| High-volume classification | `claude-haiku-5-5` or `gpt-4.1-nano` | Cheapest |
-| Complex inference | `claude-sonnet-5-5` or `gpt-4.1` | Better reasoning |
+| Most enrichment | `gpt-6-luna` or `claude-haiku-5-5` | Good cost/quality for structured extraction. Accrue's default, `gpt-4.1-mini`, shuts down 2027-01-14: set `model=` |
+| High-volume classification | `claude-haiku-5-5` or `gpt-6-luna` | Cheapest |
+| Complex inference | `claude-sonnet-5-5` or `gpt-6.2-sol` | Better reasoning |
 | Hardest judgement calls | `claude-opus-5-5` | Highest quality |
 | Reading PDFs | Any `claude-*` with `attachments=` | Only Anthropic accepts documents |
 | Needs current data | Any model + `grounding=True` | Provider web search |
@@ -176,7 +176,7 @@ Read [prompts.md](references/prompts.md). Key rules:
 
 `provider_kwargs` is merged into the API call. It is part of the cache key, so changing it re-runs the step. Common ones:
 - **Claude 5.x effort:** `provider_kwargs={"output_config": {"effort": "low"}}`. This is safe: accrue merges it with its own `output_config.format`, so the JSON schema is still enforced. Levels: `low`, `medium`, `high`, `xhigh`, `max`.
-- **OpenAI reasoning models** (o-series, gpt-5.x): `provider_kwargs={"reasoning": {"effort": "low"}}`, realtime only (don't combine with `batch=True`). Not for gpt-4.1.
+- **OpenAI reasoning models** (o-series, gpt-5.x and later): `provider_kwargs={"reasoning": {"effort": "low"}}` on realtime steps. Reasoning models work with `batch=True`, but leave effort unset there: batch takes `reasoning_effort` instead, and rows that fall back to realtime would send the wrong one. Not for gpt-4.1.
 
 ### Workers
 

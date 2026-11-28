@@ -83,7 +83,7 @@ pipeline = Pipeline([
         "icp_fit": {"prompt": "Overall ICP fit from the firmographics, tech stack and news",
                     "enum": ["Strong", "Moderate", "Weak"]},
         "outreach_angle": "Suggested sales angle, one sentence",
-    }, depends_on=["firmographics", "technographics", "news"], model="gpt-4.1"),
+    }, depends_on=["firmographics", "technographics", "news"], model="gpt-6.2-sol"),
 ])
 ```
 
@@ -147,7 +147,7 @@ pipeline = Pipeline([
     LLMStep("premium_research", fields={"buying_signals": {"prompt": "Active buying signals", "type": "List[String]"}},
         depends_on=["classify"],
         run_if=lambda row, prior: prior.get("priority") == "High",
-        model="gpt-4.1", grounding=True),
+        model="gpt-6.2-sol", grounding=True),
 ])
 ```
 
