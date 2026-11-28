@@ -9,7 +9,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _scrub_provider_env_vars():
-    """Keep the real provider keys: each test skips without its own."""
+    """Keep the real provider keys. Some Claude tests are gated on OPENAI_API_KEY."""
 
 
 @pytest.fixture(autouse=True)
