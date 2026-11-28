@@ -48,7 +48,7 @@ _VALID_TOOL_TYPES = frozenset({"web_search", "web_search_preview"})
 
 # Default search model per provider: current, cheap, and able to search.
 _DEFAULT_MODELS: dict[str, str] = {
-    "openai": "gpt-4.1-mini",
+    "openai": "gpt-6-luna",
     "anthropic": "claude-haiku-5-5",
     "google": "gemini-3.1-flash-lite",
 }
@@ -122,7 +122,7 @@ def web_search(
             ``ctx.row`` and ``ctx.prior_results``.
         model: Model for the search call.  Picks the provider: ``claude-*``
             uses Anthropic, ``gemini-*`` uses Google, anything else OpenAI.
-            Defaults to ``gpt-4.1-mini`` (OpenAI), ``claude-haiku-5-5``
+            Defaults to ``gpt-6-luna`` (OpenAI), ``claude-haiku-5-5``
             (Anthropic) or ``gemini-3.1-flash-lite`` (Google); OpenAI when
             neither ``model`` nor ``client`` is given.
         search_context_size: ``"low"`` | ``"medium"`` | ``"high"``.  OpenAI
@@ -202,9 +202,18 @@ def web_search(
         max_searches=max_searches,
     )
     resolved_model: str = model
+    # A built client is reused for every row run on the same event loop, so
+    # rows share connections; a new loop (a later Pipeline.run) gets a new one.
+    built: list[tuple[asyncio.AbstractEventLoop, LLMClient]] = []
 
     async def _search(ctx: StepContext) -> dict[str, Any]:
-        search_client = client if client is not None else _build_client(provider, api_key)
+        if client is not None:
+            search_client = client
+        else:
+            loop = asyncio.get_running_loop()
+            if not built or built[0][0] is not loop:
+                built[:] = [(loop, _build_client(provider, api_key))]
+            search_client = built[0][1]
 
         # Pre-escape literal braces in string row values so row content
         # containing '{' or '}' does not crash str.format; template
