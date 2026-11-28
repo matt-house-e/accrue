@@ -202,6 +202,7 @@ LLMStep(
     batch: bool = False,
     provider_kwargs: dict[str, Any] | None = None,
     attachments: str | None = None,
+    run_on_upstream_error: bool = False,
 )
 ```
 
@@ -229,6 +230,7 @@ LLMStep(
 | `batch` | Use provider Batch API for this step. Requires `BatchCapableLLMClient`. Mutually exclusive with `grounding`. |
 | `provider_kwargs` | Extra kwargs merged into the provider API call. Escape hatch for provider-specific features (e.g. `{"thinking": {"type": "adaptive"}}`). Not in cache key. |
 | `attachments` | Name of a row column holding per-row documents (a `Document`, a file path, raw bytes, or a list of them). Rendered as provider document blocks ahead of the user text and excluded from `<row_data>`. Anthropic only. Cache key hashes document bytes, not paths. See the [attachments guide](../guides/attachments.md). |
+| `run_on_upstream_error` | Run this step on a row even when a `depends_on` step ended `"error"` or `"skipped"` there. Default `False`: such rows are skipped, the fields are `None` and the status is `"skipped"`. See [error handling](../guides/error-handling.md#dependents-of-a-failed-cell-are-skipped). |
 
 ### `step.build_messages(ctx)`
 
@@ -279,6 +281,7 @@ FunctionStep(
     cache_version: str | None = None,
     run_if: Callable | None = None,
     skip_if: Callable | None = None,
+    run_on_upstream_error: bool = False,
 )
 ```
 
@@ -292,6 +295,7 @@ FunctionStep(
 | `cache_version` | Bump to invalidate cached results when function logic changes (e.g. `"v2"`). |
 | `run_if` | Predicate `(row, prior_results) -> bool`. Mutually exclusive with `skip_if`. |
 | `skip_if` | Predicate `(row, prior_results) -> bool`. Mutually exclusive with `run_if`. |
+| `run_on_upstream_error` | Run this step on a row even when a `depends_on` step ended `"error"` or `"skipped"` there. Default `False`: such rows are skipped, the fields are `None` and the status is `"skipped"`. See [error handling](../guides/error-handling.md#dependents-of-a-failed-cell-are-skipped). |
 
 ---
 
@@ -312,6 +316,8 @@ class Step(Protocol):
 
     async def run(self, ctx: StepContext) -> StepResult: ...
 ```
+
+The pipeline also reads these optional attributes when a step has them: `run_if` / `skip_if` (predicates), `cache` (default `True`) and `run_on_upstream_error` (default `False`).
 
 ---
 

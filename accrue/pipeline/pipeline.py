@@ -116,6 +116,15 @@ def _upstream_blocked_rows(step: Any, row_status: dict[str, list[str]], num_rows
     return blocked
 
 
+def _accepts_kwarg(fn: Callable, name: str) -> bool:
+    """True when ``fn`` can be called with keyword argument ``name``."""
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == name or p.kind is inspect.Parameter.VAR_KEYWORD for p in params)
+
+
 def _record_row_status(
     row_status: dict[str, list[str]],
     step_name: str,
@@ -1406,7 +1415,9 @@ class Pipeline:
             prior_step_results: Pre-populated results for checkpoint resume.
             on_step_complete: Sync callback fired after each step completes,
                 with ``(step_name, step_row_results, step_row_errors,
-                skipped_row_indices)``.  Exceptions it raises are logged and
+                skipped_row_indices)``, plus ``blocked_rows=`` (the skipped
+                rows an upstream failure or skip caused, #167) when the
+                callback accepts that keyword.  Exceptions it raises are logged and
                 the callback is dropped for the rest of the run — a failed
                 checkpoint write must not discard work already paid for.
             cache_manager: Optional CacheManager for input-hash caching.
@@ -1597,13 +1608,22 @@ class Pipeline:
                 # has already happened, so a failure here degrades to running
                 # without checkpointing rather than raising.
                 if on_step_complete is not None:
+                    # A callback written before #167 takes four arguments;
+                    # only pass the blocked rows to one that accepts them.
+                    pass_blocked = _accepts_kwarg(on_step_complete, "blocked_rows")
                     for step_name in steps_to_run:
                         try:
+                            extra: dict[str, Any] = {}
+                            if pass_blocked:
+                                extra["blocked_rows"] = (
+                                    blocked_by_step[step_name] & skipped_by_step[step_name]
+                                )
                             on_step_complete(
                                 step_name,
                                 step_values[step_name],
                                 errors_by_step[step_name],
                                 skipped_by_step[step_name],
+                                **extra,
                             )
                         except Exception as exc:
                             logger.error(

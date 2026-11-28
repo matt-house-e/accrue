@@ -692,6 +692,7 @@ class CheckpointSession:
         step_row_results: list[dict[str, Any]],
         step_errors: list[RowError],
         skipped_rows: set[int] | None = None,
+        blocked_rows: set[int] | None = None,
     ) -> None:
         """Record a completed step (fresh or retried) and persist the checkpoint.
 
@@ -701,6 +702,13 @@ class CheckpointSession:
                 that got skipped is not healed — its recorded error is kept
                 rather than erased (which would delete the checkpoint and lose
                 the failure for good).
+            blocked_rows: The subset of ``skipped_rows`` skipped because a
+                step this one depends on errored or was skipped there (#167).
+                A retried cell that got blocked drops its old error: its
+                state now follows from the upstream, which carries any
+                failure itself.  Such an error comes from a checkpoint
+                written before 1.6.0, or by a run with
+                ``run_on_upstream_error=True``.
         """
         errors_by_row = {
             e.row_index: {
@@ -715,7 +723,7 @@ class CheckpointSession:
         # was *skipped* counts as left out: nothing ran, nothing was healed.
         retried = self._selection.get(step_name)
         if retried is not None:
-            unresolved = retried & set(skipped_rows or ())
+            unresolved = (retried & set(skipped_rows or ())) - set(blocked_rows or ())
             carried = {
                 idx: err
                 for idx, err in self.row_errors.get(step_name, {}).items()

@@ -56,7 +56,8 @@ class FunctionStep:
                 not invoked, its fields are ``None``, and the cell reads
                 ``"skipped"`` in ``row_status``.  Set ``True`` for steps
                 that handle missing inputs on purpose (logging, fallbacks);
-                they receive ``None`` for the failed step's fields.
+                they receive ``None`` for a failed step's fields and the
+                skip values for a predicate-skipped one.
         """
         if run_if is not None and skip_if is not None:
             raise PipelineError(

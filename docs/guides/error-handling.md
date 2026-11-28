@@ -66,7 +66,7 @@ result.row_status
 
 These are the same values as `row_complete.status` in the [run log](run-log.md). A cache hit is `"ok"`: where a value came from is a separate fact, reported by `RowCompleteEvent.from_cache` and `StepUsage.cache_hits`.
 
-**Filter on the row, not the step.** A failure shows up as `"error"` only in the step that raised. Its dependents read `"skipped"`. To get the rows without a failure:
+**Filter on the row, not the step.** A failure shows up as `"error"` only in the step that raised. Its dependents read `"skipped"`, or `"ok"` if they set `run_on_upstream_error=True` and did not raise. To get the rows without a failure:
 
 ```python
 ok = ~result.row_status.eq("error").any(axis=1)
@@ -101,7 +101,7 @@ FunctionStep(
 )
 ```
 
-With `run_on_upstream_error=True` the step runs on every row and its `run_if` / `skip_if` predicate is evaluated as usual. It receives `None` for the failed step's fields. If it succeeds, its cell reads `"ok"`, so its own dependents run. `LLMStep` takes the same argument. A custom `Step` can set a `run_on_upstream_error` attribute; without one it gets the default.
+With `run_on_upstream_error=True` the step runs on every row and its `run_if` / `skip_if` predicate is evaluated as usual. It receives `None` for a failed step's fields, and the skip values (FieldSpec defaults or `None`) for a step a predicate skipped. If it succeeds, its cell reads `"ok"`, so its own dependents run. `LLMStep` takes the same argument. A custom `Step` can set a `run_on_upstream_error` attribute; without one it gets the default.
 
 The rule works at the step level: accrue knows which steps a step depends on, not which fields it reads. A step that depends on two others is skipped when either of them failed on the row.
 

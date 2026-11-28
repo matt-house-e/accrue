@@ -186,13 +186,6 @@ class LLMStep:
             skip_if: Predicate ``(row, prior_results) -> bool``.  When set,
                 the step is skipped for rows where the predicate returns True.
                 Mutually exclusive with ``run_if``.
-            run_on_upstream_error: Run this step on a row even when a step
-                it ``depends_on`` ended ``"error"`` or ``"skipped"`` there.
-                By default (``False``) such a row is skipped: the step is
-                not invoked, its fields are ``None``, and the cell reads
-                ``"skipped"`` in ``row_status``.  Set ``True`` for steps
-                that handle missing inputs on purpose (logging, fallbacks);
-                they receive ``None`` for the failed step's fields.
             batch: Use provider Batch API for this step.  Requires the
                 configured client to implement
                 :class:`BatchCapableLLMClient`.  Mutually exclusive with
@@ -210,6 +203,14 @@ class LLMStep:
                 blocks ahead of the user text and excluded from
                 ``<row_data>``.  Anthropic only today.  Cache key hashes
                 document bytes, not paths.
+            run_on_upstream_error: Run this step on a row even when a step
+                it ``depends_on`` ended ``"error"`` or ``"skipped"`` there.
+                By default (``False``) such a row is skipped: the step is
+                not invoked, its fields are ``None``, and the cell reads
+                ``"skipped"`` in ``row_status``.  Set ``True`` for steps
+                that handle missing inputs on purpose (logging, fallbacks);
+                they receive ``None`` for a failed step's fields and the
+                skip values for a predicate-skipped one.
         """
         if run_if is not None and skip_if is not None:
             raise PipelineError(

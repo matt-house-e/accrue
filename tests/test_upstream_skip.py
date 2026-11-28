@@ -514,7 +514,8 @@ class TestBatchPath:
                 FunctionStep("extract", _extract(tracker), fields=["value"]),
                 LLMStep(
                     "label",
-                    fields={"label": "Label"},
+                    # A default, so a blocked None is told apart from a skip default.
+                    fields={"label": {"prompt": "Label", "default": "n/a"}},
                     depends_on=["extract"],
                     client=client,
                     batch=True,
@@ -582,6 +583,45 @@ class TestBatchPath:
         (submitted,) = client.submit_batch.await_args.args[:1]
         assert len(submitted) == 3
         assert result.row_status["label"].tolist() == ["ok"] * 3
+
+    def test_batch_dependent_unskips_on_retry(self, tmp_path: Path):
+        tracker = Tracker(failing={1})
+        client = _batch_client({f"row-{i}": f'{{"label": "l{i}"}}' for i in range(3)})
+
+        def pipeline() -> Pipeline:
+            return Pipeline(
+                [
+                    FunctionStep("extract", _extract(tracker), fields=["value"]),
+                    LLMStep(
+                        "label",
+                        fields={"label": "Label"},
+                        depends_on=["extract"],
+                        client=client,
+                        batch=True,
+                    ),
+                    FunctionStep(
+                        "use",
+                        _recording(tracker, "use", "used", "label"),
+                        fields=["used"],
+                        depends_on=["label"],
+                    ),
+                ]
+            )
+
+        config = _cp_config(tmp_path)
+        first = pipeline().run(_rows(3), config=config)
+        assert first.row_status.loc[1].tolist() == ["error", "skipped", "skipped"]
+
+        tracker.failing.clear()
+        tracker.reset()
+        client.submit_batch.reset_mock()
+        healed = pipeline().retry_failed(_rows(3), config=config)
+
+        (submitted,) = client.submit_batch.await_args.args[:1]
+        assert [r.custom_id for r in submitted] == ["row-1"]
+        assert tracker.rows("use") == [1]
+        assert healed.row_status.loc[1].tolist() == ["ok", "ok", "ok"]
+        assert healed.data[1]["label"] == "l1"
 
 
 # --------------------------------------------------------------------------
@@ -713,20 +753,28 @@ class TestRetryFailed:
 # --------------------------------------------------------------------------
 
 
-def _checkpoint_extract_only(tmp_path: Path, pipeline: Pipeline, data: list[dict], errors):
-    """Write a checkpoint in which only ``extract`` finished, failing on ``errors``."""
+def _checkpoint_extract_only(
+    tmp_path: Path, pipeline: Pipeline, data: list[dict], errors, skipped=()
+):
+    """Write a checkpoint in which only ``extract`` finished.
+
+    ``errors`` are recorded as failed cells, ``skipped`` as predicate skips.
+    """
     config = _cp_config(tmp_path)
     manager = CheckpointManager(config)
     manager.save_step(
         data_identifier=derive_data_identifier(["idx"], len(data), data),
         category=DEFAULT_CATEGORY,
         step_name="extract",
-        step_row_results=[{"value": None if i in errors else f"v{i}"} for i in range(len(data))],
+        step_row_results=[
+            {"value": None if i in errors or i in skipped else f"v{i}"} for i in range(len(data))
+        ],
         total_rows=len(data),
         fields_dict=pipeline._collect_field_specs(),
         existing_completed=[],
         existing_results={},
-        step_row_errors={i: {"type": "RuntimeError", "msg": "boom"} for i in errors},
+        step_row_errors={i: {"type": "RuntimeError", "msg": "boom"} for i in errors} or None,
+        step_row_skipped=sorted(skipped) or None,
     )
     return config
 
@@ -767,18 +815,88 @@ class TestCheckpointResume:
         payload = json.loads(cp_file.read_text(encoding="utf-8"))
         assert payload["row_skipped"] == {"verify": [1], "summarise": [1]}
 
-    def test_enricher_resume_uses_checkpointed_status(self, tmp_path: Path):
+    # A recorded *skip* is never re-run on resume (only errors are), so the
+    # dependent can only be blocked by the outcome seeded from the checkpoint.
+
+    def test_run_resume_uses_checkpointed_skip(self, tmp_path: Path):
         tracker = Tracker()
         pipeline = _chain(tracker)
         data = _rows()
-        config = _checkpoint_extract_only(tmp_path, pipeline, data, errors={1})
-        # extract heals row 1 on the re-run; without the failure it would run.
-        tracker.failing = {1}
+        config = _checkpoint_extract_only(tmp_path, pipeline, data, errors=(), skipped={1})
+
+        result = pipeline.run(data, config=config)
+
+        assert tracker.rows("extract") == []
+        assert tracker.rows("verify") == [0, 2, 3]
+        assert result.row_status["verify"].tolist() == ["ok", "skipped", "ok", "ok"]
+
+    def test_enricher_resume_uses_checkpointed_skip(self, tmp_path: Path):
+        tracker = Tracker()
+        pipeline = _chain(tracker)
+        data = _rows()
+        config = _checkpoint_extract_only(tmp_path, pipeline, data, errors=(), skipped={1})
 
         out = Enricher(pipeline, config).run(pd.DataFrame(data))
 
+        assert tracker.rows("extract") == []
         assert tracker.rows("verify") == [0, 2, 3]
         assert out.loc[1, "checked"] is None
+
+    def test_blocked_retry_drops_stale_dependent_error(self, tmp_path: Path):
+        """A dependent error recorded where its upstream also failed (an opted-in
+        earlier run, or a pre-1.6 checkpoint) is dropped once the cell is blocked.
+        The upstream error still holds the failure, so the checkpoint is kept."""
+        tracker = Tracker(failing={1})
+
+        def explode(ctx):
+            tracker.record("verify", ctx.row["idx"])
+            if ctx.prior_results.get("value") is None:
+                raise RuntimeError("nothing to verify")
+            return {"checked": "ok"}
+
+        def pipeline(**kw) -> Pipeline:
+            return Pipeline(
+                [
+                    FunctionStep("extract", _extract(tracker), fields=["value"]),
+                    FunctionStep(
+                        "verify", explode, fields=["checked"], depends_on=["extract"], **kw
+                    ),
+                ]
+            )
+
+        config = _cp_config(tmp_path)
+        first = pipeline(run_on_upstream_error=True).run(_rows(), config=config)
+        assert first.row_status.loc[1].tolist() == ["error", "error"]
+
+        again = pipeline().retry_failed(_rows(), config=config)
+        assert again.row_status.loc[1].tolist() == ["error", "skipped"]
+
+        (cp_file,) = (tmp_path / "cp").glob("*_checkpoint.json")
+        payload = json.loads(cp_file.read_text(encoding="utf-8"))
+        assert set(payload["row_errors"]) == {"extract"}
+        assert payload["row_skipped"] == {"verify": [1]}
+
+        tracker.failing.clear()
+        healed = pipeline().retry_failed(_rows(), config=config)
+        assert healed.row_status.loc[1].tolist() == ["ok", "ok"]
+        assert list((tmp_path / "cp").glob("*_checkpoint.json")) == []
+
+    def test_four_argument_step_callback_still_works(self):
+        """execute()'s on_step_complete predates blocked_rows; old callbacks keep working."""
+        import asyncio
+
+        tracker = Tracker(failing={1})
+        seen: list[tuple[str, set[int]]] = []
+
+        def callback(name, results, errors, skipped):
+            seen.append((name, set(skipped)))
+
+        asyncio.run(
+            _chain(tracker).execute(
+                _rows(), all_fields={}, config=_config(), on_step_complete=callback
+            )
+        )
+        assert seen == [("extract", set()), ("verify", {1}), ("summarise", {1})]
 
 
 # --------------------------------------------------------------------------
@@ -787,7 +905,8 @@ class TestCheckpointResume:
 
 
 class TestMergeRuns:
-    def test_row_with_failed_upstream_is_excluded_from_vote(self):
+    def test_merge_unchanged_row_with_failed_upstream_is_excluded_from_vote(self):
+        """merge_runs needs no change: the upstream error already excludes the row."""
         failing = Tracker(failing={1})
         clean = Tracker()
         df = pd.DataFrame({"idx": range(3)})
