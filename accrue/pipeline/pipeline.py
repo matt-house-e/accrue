@@ -144,6 +144,61 @@ def _result_column(values: list[Any], index: pd.Index) -> pd.Series:
     return series
 
 
+def _has_value(value: Any) -> bool:
+    """Whether an existing input cell counts as set under ``overwrite_fields=False``.
+
+    ``None``, NaN/``pd.NA``/``NaT`` and the empty string count as unset, so a
+    produced value fills them; anything else (including ``0``, ``False`` and
+    empty containers) is kept.  This is the single rule both the DataFrame and
+    the ``list[dict]`` result paths apply (#148).
+    """
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return value != ""
+    if pd.api.types.is_scalar(value):
+        return not pd.isna(value)
+    return True
+
+
+def _result_field_names(accumulated: list[dict[str, Any]]) -> list[str]:
+    """Every non-internal field across all rows, in first-seen order."""
+    field_names: list[str] = []
+    seen: set[str] = set()
+    for row in accumulated:
+        for k in row:
+            if not k.startswith("__") and k not in seen:
+                seen.add(k)
+                field_names.append(k)
+    return field_names
+
+
+def _merge_results_into_rows(
+    rows: list[dict[str, Any]],
+    accumulated: list[dict[str, Any]],
+    *,
+    overwrite_fields: bool,
+) -> list[dict[str, Any]]:
+    """Merge per-row accumulated results into copies of ``rows``.
+
+    The ``list[dict]`` counterpart of :func:`_merge_results_into_df`, with the
+    same semantics: every produced field is written to every row (``None``
+    where a row's result lacks it), internal ``__`` fields are dropped, and
+    with ``overwrite_fields=False`` an existing value that passes
+    :func:`_has_value` wins over the produced one.  Input rows are not mutated.
+    """
+    field_names = _result_field_names(accumulated)
+    merged_rows: list[dict[str, Any]] = []
+    for row, row_result in zip(rows, accumulated):
+        merged = dict(row)
+        for f in field_names:
+            if not overwrite_fields and f in merged and _has_value(merged[f]):
+                continue
+            merged[f] = row_result.get(f)
+        merged_rows.append(merged)
+    return merged_rows
+
+
 def _merge_results_into_df(
     df: pd.DataFrame,
     accumulated: list[dict[str, Any]],
@@ -153,8 +208,8 @@ def _merge_results_into_df(
     """Merge per-row accumulated results into a copy of df, column-wise.
 
     accumulated: list of dicts, one per row, possibly missing keys.
-    overwrite_fields: True => new value wins; False => existing non-null
-                      DataFrame value wins.
+    overwrite_fields: True => new value wins; False => an existing value that
+                      passes :func:`_has_value` wins.
     Filters out keys starting with "__" (internal fields).
     Preserves df.index and untouched-column dtypes, and keeps a step's
     ``None`` as ``None`` in string columns (see :func:`_result_column`).
@@ -169,15 +224,7 @@ def _merge_results_into_df(
     if dups:
         raise ValueError(f"DataFrame contains duplicate column names: {dups}")
 
-    # Collect every field name across all rows (preserving insertion order)
-    field_names: list[str] = []
-    seen: set[str] = set()
-    for row in accumulated:
-        for k in row:
-            if not k.startswith("__") and k not in seen:
-                seen.add(k)
-                field_names.append(k)
-
+    field_names = _result_field_names(accumulated)
     if not field_names:
         return df.copy()
 
@@ -193,9 +240,9 @@ def _merge_results_into_df(
     for col in field_names:
         new_series = _result_column(new_cols[col], df.index)
         if col in df_out.columns and not overwrite_fields:
-            # existing non-null, non-empty wins; use where to keep existing
             existing = df_out[col]
-            df_out[col] = existing.where(existing.notna() & (existing != ""), other=new_series)
+            keep = pd.Series([_has_value(v) for v in existing], index=df.index, dtype=bool)
+            df_out[col] = existing.where(keep, other=new_series)
         else:
             df_out[col] = new_series
     return df_out
@@ -1001,13 +1048,9 @@ class Pipeline:
 
         # Build output matching input type
         if input_is_list:
-            result_rows: list[dict[str, Any]] = []
-            for idx, row in enumerate(rows_data):
-                merged = dict(row)
-                for key, value in accumulated[idx].items():
-                    if not key.startswith("__"):
-                        merged[key] = value
-                result_rows.append(merged)
+            result_rows = _merge_results_into_rows(
+                rows_data, accumulated, overwrite_fields=config.overwrite_fields
+            )
             result = PipelineResult(
                 data=result_rows,
                 cost=cost,

@@ -346,3 +346,149 @@ class TestPipelineRunAttachments:
 
         assert [blk["data"] for blk in by_company[acme_text]] == [b"%PDF-A"]
         assert [blk["data"] for blk in by_company[beta_text]] == [b"%PDF-A", b"%PDF-B"]
+
+
+# -- overwrite_fields parity across containers (#148) ------------------------
+
+
+def _fill_pipeline(failing: set[int] | None = None) -> Pipeline:
+    """One step writing ``f``; raises for rows whose ``idx`` is in ``failing``."""
+    failing = failing if failing is not None else set()
+
+    def fill(ctx):
+        if ctx.row["idx"] in failing:
+            raise ValueError("boom")
+        return {"f": "new_val"}
+
+    return Pipeline([FunctionStep("fill", fn=fill, fields=["f"])])
+
+
+def _overwrite_rows() -> list[dict]:
+    return [
+        {"idx": 0, "f": "existing"},
+        {"idx": 1, "f": None},
+        {"idx": 2, "f": ""},
+        {"idx": 3, "f": "also_existing"},
+    ]
+
+
+def _as_container(rows: list[dict], container: str):
+    if container == "list":
+        return [dict(r) for r in rows]
+    return pd.DataFrame(rows)
+
+
+def _f_values(data) -> list:
+    if isinstance(data, list):
+        return [r["f"] for r in data]
+    return data["f"].tolist()
+
+
+_CONTAINERS = pytest.mark.parametrize("container", ["dataframe", "list"])
+_OVERWRITE = pytest.mark.parametrize("overwrite", [False, True])
+
+
+class TestOverwriteFieldsParity:
+    """``overwrite_fields`` behaves the same for DataFrame and list[dict] input."""
+
+    @_CONTAINERS
+    @_OVERWRITE
+    def test_issue_repro(self, container, overwrite):
+        config = EnrichmentConfig(
+            overwrite_fields=overwrite, enable_caching=False, enable_progress_bar=False
+        )
+        rows = [{"idx": 0, "f": "existing"}, {"idx": 1, "f": None}]
+
+        out = _fill_pipeline().run(_as_container(rows, container), config=config).data
+
+        expected = ["new_val", "new_val"] if overwrite else ["existing", "new_val"]
+        assert _f_values(out) == expected
+
+    def test_default_config_preserves_existing_list_values(self):
+        """``overwrite_fields`` defaults to False, so list input keeps values too."""
+        out = _fill_pipeline().run(
+            [{"idx": 0, "f": "existing"}], config=EnrichmentConfig(enable_caching=False)
+        )
+        assert out.data == [{"idx": 0, "f": "existing"}]
+
+    @_OVERWRITE
+    def test_containers_produce_identical_rows(self, overwrite):
+        config = EnrichmentConfig(
+            overwrite_fields=overwrite, enable_caching=False, enable_progress_bar=False
+        )
+        rows = _overwrite_rows()
+
+        df_out = _fill_pipeline().run(_as_container(rows, "dataframe"), config=config).data
+        list_out = _fill_pipeline().run(_as_container(rows, "list"), config=config).data
+
+        assert _f_values(df_out) == _f_values(list_out)
+        expected = (
+            ["new_val"] * 4 if overwrite else ["existing", "new_val", "new_val", "also_existing"]
+        )
+        assert _f_values(list_out) == expected
+
+    def test_list_input_rows_not_mutated(self):
+        rows = _overwrite_rows()
+        snapshot = [dict(r) for r in rows]
+        _fill_pipeline().run(rows, config=EnrichmentConfig(enable_caching=False))
+        assert rows == snapshot
+
+    @_CONTAINERS
+    @_OVERWRITE
+    def test_failed_row_keeps_existing_value_unless_overwriting(self, container, overwrite):
+        """A failed cell's ``None`` follows the same rule as any produced value."""
+        config = EnrichmentConfig(
+            overwrite_fields=overwrite, enable_caching=False, enable_progress_bar=False
+        )
+        out = _fill_pipeline(failing={3}).run(
+            _as_container(_overwrite_rows(), container), config=config
+        )
+        assert _f_values(out.data)[3] == (None if overwrite else "also_existing")
+
+    @_CONTAINERS
+    @_OVERWRITE
+    def test_cache_hit_path(self, container, overwrite, tmp_path):
+        config = EnrichmentConfig(
+            overwrite_fields=overwrite,
+            enable_caching=True,
+            cache_dir=str(tmp_path),
+            enable_progress_bar=False,
+        )
+        pipeline = _fill_pipeline()
+        pipeline.run(_as_container(_overwrite_rows(), container), config=config)
+
+        second = pipeline.run(_as_container(_overwrite_rows(), container), config=config)
+
+        assert second.cost.steps["fill"].cache_hits == 4
+        expected = (
+            ["new_val"] * 4 if overwrite else ["existing", "new_val", "new_val", "also_existing"]
+        )
+        assert _f_values(second.data) == expected
+
+    @_CONTAINERS
+    @_OVERWRITE
+    def test_checkpoint_resume_and_retry_failed_paths(self, container, overwrite, tmp_path):
+        config = EnrichmentConfig(
+            overwrite_fields=overwrite,
+            enable_caching=False,
+            enable_checkpointing=True,
+            checkpoint_dir=str(tmp_path / "checkpoints"),
+            enable_progress_bar=False,
+        )
+        failing = {3}
+        pipeline = _fill_pipeline(failing)
+        expected_ok = ["existing", "new_val", "new_val"] if not overwrite else ["new_val"] * 3
+
+        first = pipeline.run(_as_container(_overwrite_rows(), container), config=config)
+        assert _f_values(first.data) == expected_ok + [None if overwrite else "also_existing"]
+
+        # Auto-resume: the failed cell is still failing, so the checkpoint is
+        # kept and the prior results are seeded from it.
+        resumed = pipeline.run(_as_container(_overwrite_rows(), container), config=config)
+        assert _f_values(resumed.data) == expected_ok + [None if overwrite else "also_existing"]
+
+        # Heal it: retry_failed re-runs only the failed cell.
+        failing.clear()
+        healed = pipeline.retry_failed(_as_container(_overwrite_rows(), container), config=config)
+        assert not healed.errors
+        assert _f_values(healed.data) == expected_ok + ["new_val" if overwrite else "also_existing"]
