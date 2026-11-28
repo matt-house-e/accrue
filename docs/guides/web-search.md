@@ -180,4 +180,4 @@ pipeline = Pipeline([
 - `grounding` and `batch=True` are mutually exclusive. Batch APIs do not support tool use (web search). You will get an error at step construction if both are set.
 - Structured outputs (`json_schema`) are disabled automatically when grounding is active on Anthropic and Google. Accrue falls back to `json_object` mode.
 - The `sources_field` name must not conflict with a declared field name. If your fields dict includes a key called `"sources"`, either rename it or set `sources_field` to a different name (or `None`).
-- Grounding config (domains, location, max_searches, provider_kwargs) is included in the cache key, and so is the step's `provider_kwargs`. Changing these settings invalidates cached results. `sources_field` is not in the cache key.
+- Grounding config (domains, location, max_searches and the grounding config's own `provider_kwargs`) is included in the cache key, and so is the step's `provider_kwargs`. Changing these settings invalidates cached results. `sources_field` is not in the cache key.

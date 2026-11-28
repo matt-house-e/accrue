@@ -54,7 +54,9 @@ class AnthropicClient:
 
         Args:
             api_key: Anthropic API key.  Falls back to ``ANTHROPIC_API_KEY``.
-            http_client: Pre-configured ``httpx.AsyncClient`` to reuse.
+            http_client: Pre-configured async HTTP client to reuse
+                (``httpx2.AsyncClient`` on current SDKs, ``httpx.AsyncClient``
+                on older ones).
             timeout: Request timeout in seconds, forwarded to ``AsyncAnthropic``.
                 Needed when ``max_tokens`` exceeds roughly 21,000: the SDK
                 refuses a non-streaming request whose estimated duration

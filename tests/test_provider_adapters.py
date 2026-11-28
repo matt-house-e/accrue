@@ -108,7 +108,9 @@ class TestGoogleHttpClient:
         # google-genai 3.x types this option as httpx2.AsyncClient, older
         # releases as httpx.AsyncClient: build whichever the installed SDK takes.
         annotation = genai_types.HttpOptions.model_fields["httpx_async_client"].annotation
-        async_client_cls = next(a for a in typing.get_args(annotation) if a is not type(None))
+        async_client_cls = next(
+            (a for a in typing.get_args(annotation) if a is not type(None)), annotation
+        )
         http = async_client_cls()
         inner = GoogleClient(api_key="test", http_client=http)._get_client()
         assert inner._api_client._http_options.httpx_async_client is http

@@ -94,7 +94,7 @@ LLMStep("qualify",
             "bad_examples": ["Stripe is a company that does payments and stuff"],
         },
     },
-    model="gpt-4.1-mini",
+    model="gpt-6-luna",
 )
 ```
 
