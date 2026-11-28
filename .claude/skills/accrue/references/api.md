@@ -202,7 +202,7 @@ EnrichmentConfig(
 
 Presets: `EnrichmentConfig.for_development()`, `for_production()`, `for_server()`, `for_batch()`.
 
-Caching needs both `config.enable_caching` and the step's `cache` (both default `True`). The LLM cache key covers the row, prior results, field specs, model, the step's `temperature` / `max_tokens`, prompts, grounding, schema and `provider_kwargs`.
+Caching needs both `config.enable_caching` and the step's `cache` (both default `True`). The LLM cache key covers the row, prior results, field specs, model, the step's `temperature` / `max_tokens`, prompts (your text, or the version of accrue's generated prompt), grounding, schema and `provider_kwargs`.
 
 ## FieldSpec
 

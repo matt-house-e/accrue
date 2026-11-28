@@ -1,0 +1,70 @@
+===== every key, prior results: system =====
+CUSTOM
+
+<field_specifications>
+<field name="a">
+  <prompt>p</prompt>
+  <type>Number</type>
+  <format>0.0</format>
+  <example>1.0</example>
+  <bad_example>one</bad_example>
+  <default>0</default>
+</field>
+<field name="b">
+  <prompt>p</prompt>
+  <enum>x, y</enum>
+  <default>null</default>
+</field>
+<field name="c">
+  <prompt>p</prompt>
+  <enum>x, y, unknown</enum>
+  <default>unknown</default>
+</field>
+</field_specifications>
+
+===== every key, prior results: user =====
+<row_data>
+{"x": 1}
+</row_data>
+
+<prior_results>
+{"y": 2}
+</prior_results>
+
+Analyze the provided data and return the requested fields as JSON.
+
+# Reminder
+Return ONLY the JSON object with keys: a, b, c. No additional text.
+
+===== list fields, no prior results: system =====
+CUSTOM
+
+<field_specifications>
+</field_specifications>
+
+===== list fields, no prior results: user =====
+<row_data>
+{"x": 1}
+</row_data>
+
+Analyze the provided data and return the requested fields as JSON.
+
+# Reminder
+Return ONLY the JSON object with keys: f, g. No additional text.
+
+===== empty custom prompt: system =====
+<field_specifications>
+<field name="f">
+  <prompt>p</prompt>
+</field>
+</field_specifications>
+
+===== empty custom prompt: user =====
+<row_data>
+{"x": 1}
+</row_data>
+
+Analyze the provided data and return the requested fields as JSON.
+
+# Reminder
+Return ONLY the JSON object with keys: f. No additional text.

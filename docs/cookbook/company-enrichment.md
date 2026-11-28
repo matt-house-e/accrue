@@ -208,8 +208,8 @@ The pipeline resolves this as a three-level DAG and executes steps in topologica
 Each step receives all upstream outputs merged into `prior_results`.
 
 **Caching.** With `enable_caching=True`, re-running the same pipeline on the same data
-skips redundant API calls. Cache keys are based on the input row, step name, model, and
-field specs -- so changing a prompt invalidates the cache automatically.
+skips redundant API calls. Cache keys are based on the input row, step name, model, prompts,
+field specs and other settings -- so changing a prompt invalidates the cache automatically.
 
 ## Running with a DataFrame
 

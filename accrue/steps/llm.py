@@ -20,7 +20,7 @@ from ..schemas.grounding import GroundingConfig
 from ..utils.logger import get_logger
 from .attachments import normalize_attachments
 from .base import StepContext, StepResult
-from .prompt_builder import PromptParts, build_prompt
+from .prompt_builder import PROMPT_VERSION, PromptParts, build_prompt
 from .providers.base import LLMAPIError, LLMClient, LLMResponse, is_batch_capable
 from .providers.documents import check_documents
 from .providers.limits import client_limit, estimate_request_bytes, oversize_error
@@ -228,7 +228,7 @@ class LLMStep:
                 for extraction, where a value that is not in the row, the
                 prior results, the attached documents or the search results
                 should come back empty.  It changes the generated prompt and
-                the cache key.  Ignored when ``system_prompt`` is set.
+                the cache key.  Ignored, and not in the key, when ``system_prompt`` is set.
         """
         if run_if is not None and skip_if is not None:
             raise PipelineError(
@@ -467,6 +467,23 @@ class LLMStep:
         return build_json_schema(self._field_specs)
 
     # -- message building ------------------------------------------------
+
+    @property
+    def _generated_prompt_settings(self) -> dict[str, Any] | None:
+        """What the cache key needs to know about the generated prompt.
+
+        ``None`` with a custom ``system_prompt``, which replaces the generated
+        text and ignores ``outside_knowledge``.
+        """
+        # `is not None`, as in build_prompt(): an empty string is a custom prompt.
+        if self._custom_system_prompt is not None:
+            return None
+        return {
+            "version": PROMPT_VERSION,
+            "outside_knowledge": bool(self.outside_knowledge),
+            # Selects between two output rules.
+            "structured_outputs": self._use_structured_outputs,
+        }
 
     def _build_prompt(self, ctx: StepContext) -> PromptParts:
         """Build the system/user prompt halves using the dynamic prompt builder.

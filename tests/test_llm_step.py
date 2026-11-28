@@ -1276,3 +1276,64 @@ class TestOutsideKnowledgeStep:
 
         assert k() == k(outside_knowledge=True)
         assert k() != k(outside_knowledge=False)
+        # Falsy values get the given-only prompt, so they get its key too.
+        assert k(outside_knowledge=None) == k(outside_knowledge=False)
+
+
+class TestGeneratedPromptInCacheKey:
+    @staticmethod
+    def _key(**kw):
+        from accrue.core.cache import _compute_step_cache_key
+
+        step = LLMStep("s", fields={"f": "p"}, model="gpt-6-luna", api_key="k", **kw)
+        return _compute_step_cache_key(step, {"a": 1}, {"p": 2}, {"f": {"prompt": "p"}})
+
+    # Keys computed by accrue 1.8.0, so cached rows of these steps are still found.
+    @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [
+            (
+                {"system_prompt": "Mine."},
+                "527178af090b130170d660c0ecc1000d29ef6457a000757a39fbae6c9cc59e97",
+            ),
+            (
+                {"system_prompt": "Mine.", "system_prompt_header": "H"},
+                "acc3b51c4dfc01fbd524f3792a4c120c93438c8fe8a40be9caa8143e06eec1dc",
+            ),
+            (
+                {"system_prompt": ""},
+                "d71c30fd30692c3e9e778b244fc2c534f0efa63acbdd006a4e252d1c125b7e92",
+            ),
+        ],
+    )
+    def test_custom_prompt_key_is_unchanged(self, kwargs, expected):
+        assert self._key(**kwargs) == expected
+        # The switch is ignored with a custom prompt, so it must not re-key it.
+        assert self._key(**kwargs, outside_knowledge=False) == expected
+
+    def test_function_step_key_is_unchanged(self):
+        from accrue import FunctionStep
+        from accrue.core.cache import _compute_step_cache_key
+
+        step = FunctionStep("s", fn=lambda ctx: {}, fields=["f"], cache_version="v1")
+        key = _compute_step_cache_key(step, {"a": 1}, {"p": 2}, {"f": {"prompt": "p"}})
+        assert key == "efa81298377e58b37306cb0dd6fcd74b6fcf7584a2642fad0b5ed243675e7802"
+
+    def test_generated_prompt_key_follows_the_version(self, monkeypatch):
+        before = self._key()
+        # What 1.8.0 computed: the old prompt's answers must not be found.
+        assert before != "d71c30fd30692c3e9e778b244fc2c534f0efa63acbdd006a4e252d1c125b7e92"
+        monkeypatch.setattr("accrue.steps.llm.PROMPT_VERSION", 10**6)
+        assert self._key() != before
+        assert self._key(system_prompt="Mine.") == (
+            "527178af090b130170d660c0ecc1000d29ef6457a000757a39fbae6c9cc59e97"
+        )
+
+    def test_structured_outputs_is_in_the_key(self):
+        assert self._key(structured_outputs=False) != self._key(structured_outputs=True)
+
+    @pytest.mark.parametrize("header", ["", "Context"])
+    def test_switch_cannot_collide_with_a_header(self, header):
+        off = self._key(system_prompt_header=header, outside_knowledge=False)
+        on = self._key(system_prompt_header=header + " [outside_knowledge=False]")
+        assert off != on
