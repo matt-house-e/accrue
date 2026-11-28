@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-11-28
+
+Empty values work: a field with `default: None` can come back empty on every provider, internal fields and enum defaults reach the schema, and the `/accrue` skill is rewritten and installs outside this repo.
+
 ### Behaviour changes
 - A field with `default: None` is nullable in the structured-output schema, so the model can return null when the data has none. Steps with such fields, or with `__` internal fields, have a new schema and re-run once. (#216)
 - An enum field's string default that isn't in its list is now an allowed value in the schema and the prompt's `<enum>` listing, so `enum: [Low, High], default: "Unknown"` can return "Unknown". Such steps have a new schema and re-run once. (#216)
