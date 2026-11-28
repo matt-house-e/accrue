@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 
 from accrue import LLMStep, Pipeline, web_search
 from accrue.steps.base import StepContext
@@ -101,19 +100,62 @@ def probe_anthropic_strict_with_search() -> None:
         print(f"[anthropic-raw] strict+search ERROR {short(exc)}")
 
 
+async def probe_openai_raw() -> None:
+    from accrue.providers import OpenAIClient
+
+    c = OpenAIClient()
+    inner = c._get_client()
+    orig = inner.responses.create
+    seen = {}
+
+    async def spy(**kw):
+        r = await orig(**kw)
+        seen["types"] = [getattr(i, "type", None) for i in r.output]
+        seen["annotations"] = sum(
+            len(getattr(p, "annotations", None) or [])
+            for i in r.output
+            for p in (getattr(i, "content", None) or [])
+        )
+        seen["action_sources"] = sum(
+            len(getattr(getattr(i, "action", None), "sources", None) or [])
+            for i in r.output
+            if getattr(i, "type", None) == "web_search_call"
+        )
+        return r
+
+    inner.responses.create = spy
+    schema = {
+        "type": "object",
+        "properties": {"latest_release": {"type": "string"}},
+        "required": ["latest_release"],
+        "additionalProperties": False,
+    }
+    try:
+        r = await c.complete(
+            messages=[{"role": "user", "content": QUERY.format(**ROW)}],
+            model="gpt-4.1-mini",
+            temperature=1.0,
+            max_tokens=600,
+            response_format={
+                "type": "json_schema",
+                "json_schema": {"name": "r", "schema": schema, "strict": True},
+            },
+            tools=[{"type": "web_search"}],
+        )
+        try:
+            valid = set(json.loads(r.content)) == {"latest_release"}
+        except Exception:  # noqa: BLE001
+            valid = False
+        print(
+            f"[openai-raw] strict+search ok valid_json={valid} "
+            f"citations={len(r.citations)} diag={seen}"
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"[openai-raw] strict+search ERROR {short(exc)} diag={seen}")
+
+
 def main() -> None:
-    print(
-        "keys present:",
-        {
-            k: bool(os.environ.get(k))
-            for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY")
-        },
-    )
-    probe_grounding("anthropic", "claude-haiku-5-5")
-    probe_grounding("anthropic", "claude-sonnet-5-5")
-    asyncio.run(probe_web_search("google", model="gemini-3.5-flash-lite"))
-    asyncio.run(probe_web_search("openai-default"))
-    probe_grounding("openai", "gpt-4.1-mini")
+    asyncio.run(probe_openai_raw())
 
 
 if __name__ == "__main__":
