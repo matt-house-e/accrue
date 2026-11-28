@@ -30,7 +30,7 @@ If anything here disagrees with `help()`, trust `help()`.
    pip install -U "accrue[ui]"           # + the `accrue watch` live dashboard
    ```
    Use `uv pip install` if `pip` is unavailable. Python 3.10+.
-2. **Check the API key.** Accrue loads `.env` automatically (python-dotenv). The key depends on the model:
+2. **Check the API key.** Accrue reads keys from the environment and does not load `.env` itself, so scripts that rely on one start with `from dotenv import load_dotenv; load_dotenv()`. The key depends on the model:
    - `claude-*` → `ANTHROPIC_API_KEY`
    - `gemini-*` → `GOOGLE_API_KEY`
    - anything else (`gpt-*`, `o*`) → `OPENAI_API_KEY`
@@ -256,7 +256,7 @@ Ask: **"Any changes before I write the script?"** Accept amendments, then go to 
    - Add `run_log=True` if the user wants to watch it live with `accrue watch` (needs `accrue[ui]`).
    - Print `result.summary()` and the failed-row count from `result.row_status` (see [api.md](references/api.md#pipelineresult)).
 2. **Command:** `python enrich.py`.
-3. **Test first:** run on `data.head(10)`, review, then the full set.
+3. **Try a few rows, then the rest.** Show the user `plan()`'s sample outputs and estimated cost (or run `data.head(10)`), and only run the full set once they say the answers look right. When you run the script yourself, ask in chat: `run(..., confirm=True)` waits for typed input and fails without a terminal. When the user will run it, add `confirm=True` so the script shows the plan and asks first.
 4. **After the run:**
    - `result.report()` flags suspicious patterns (enum collapse, refusals, retry storms, cache thrash).
    - Re-run only the failed cells with `pipeline.retry_failed(data, config=config)` (needs checkpointing).

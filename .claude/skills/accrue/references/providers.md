@@ -42,7 +42,7 @@ The provider is chosen from the model name, so most steps need no `client=`:
 | `gemini-` | `GoogleClient` | `pip install "accrue[google]"` | `GOOGLE_API_KEY` |
 | anything else | `OpenAIClient` | base install | `OPENAI_API_KEY` |
 
-`base_url=` always means an OpenAI-compatible endpoint, whatever the model name. Keys are read from the environment or `.env`.
+`base_url=` always means an OpenAI-compatible endpoint, whatever the model name. Keys are read from the environment; load a `.env` with `python-dotenv` first if you use one.
 
 ```python
 LLMStep("analyze", fields={...}, model="claude-sonnet-5-5")   # AnthropicClient picked for you

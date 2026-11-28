@@ -685,7 +685,7 @@ Fired after each row completes within a step.
 
 ### RowAttemptEvent
 
-Fired once per LLM provider attempt, inside `LLMStep.run()`'s retry loops — several precede a retrying cell's single `RowCompleteEvent`. Only LLM steps fire it. Additive (issue #134).
+Fired once per LLM provider attempt, inside `LLMStep.run()`'s retry loops — several precede a retrying cell's single `RowCompleteEvent`. Only LLM steps fire it.
 
 | Field | Type | Default |
 |-------|------|---------|

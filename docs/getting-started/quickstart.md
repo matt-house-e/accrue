@@ -20,7 +20,23 @@ pipeline = Pipeline([
 ])
 ```
 
-## 2. Run it
+## 2. Try it on a few rows
+
+`plan()` runs the first rows for real, shows the prompt and schema each step will send, and estimates the tokens for the whole dataset. Check the answers before you pay for the rest.
+
+```python
+rows = [
+    {"company": "Stripe", "sector": "Fintech"},
+    {"company": "Notion", "sector": "Productivity"},
+]
+
+plan = pipeline.plan(rows, sample_size=2)
+print(plan.summary())
+```
+
+The sample rows are cached, so the full run doesn't pay for them twice. See [Plan mode](../guides/plan-mode.md).
+
+## 3. Run it
 
 Pass a list of dicts (or a DataFrame). Each dict is a row to enrich.
 
@@ -31,7 +47,7 @@ result = pipeline.run([
 ])
 ```
 
-## 3. Read the result
+## 4. Read the result
 
 `PipelineResult` gives you the enriched data plus diagnostics.
 
@@ -42,7 +58,7 @@ print(result.success_rate)  # 1.0 if no errors
 print(result.errors)        # [] if all rows succeeded
 ```
 
-## 4. Add a second step
+## 5. Add a second step
 
 Chain steps together with `depends_on`. Use `web_search()` to ground LLM answers in live data. Internal fields prefixed with `__` are filtered from the final output.
 
@@ -64,7 +80,7 @@ pipeline = Pipeline([
 ])
 ```
 
-## 5. Enable caching
+## 6. Enable caching
 
 Avoid redundant API calls on re-runs. Cached results are stored in a local SQLite database.
 

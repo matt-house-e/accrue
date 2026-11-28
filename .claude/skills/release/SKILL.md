@@ -27,7 +27,7 @@ A release is an ordinary PR. Nothing is pushed to `main` directly. Publishing to
 ## 3. Promote the CHANGELOG
 
 - Rename `## [Unreleased]` to `## [$ARGUMENTS] - <YYYY-MM-DD>` (today, UTC).
-- Add a one-line lead under the heading saying what the release is about, as earlier releases do. Keep any **Behaviour change** note at the top.
+- Add a one-line lead under the heading saying what the release is about, as earlier releases do. Put any behaviour changes in a `### Behaviour changes` list at the top, one line each with what to do about it.
 - Leave a fresh, empty `## [Unreleased]` above it.
 - Don't rewrite the entries; they were reviewed with their PRs.
 
