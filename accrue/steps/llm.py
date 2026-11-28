@@ -196,7 +196,7 @@ class LLMStep:
                 parameters (e.g.
                 ``{"thinking": {"type": "adaptive"}}`` for Anthropic
                 extended thinking, or ``{"effort": "high"}``).
-                These are **not** included in the cache key.
+                Part of the cache key, so changing them re-runs the step.
             attachments: Name of a row column holding per-row documents (a
                 :class:`~accrue.steps.attachments.Document`, a file path, raw
                 bytes, or a list of them).  Rendered as provider document

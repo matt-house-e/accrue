@@ -256,7 +256,7 @@ class TestIsBatchEligible:
         step = LLMStep(
             name="s",
             fields=["f"],
-            model="anthropic/claude-sonnet-4.5",
+            model="anthropic/claude-sonnet-5.5",
             base_url="https://openrouter.ai/api/v1",
             batch=True,
         )

@@ -588,7 +588,8 @@ class OpenAIClient:
 # OpenAI reasoning models reject an explicit ``temperature`` with a 400
 # ("Unsupported parameter: 'temperature' is not supported with this model"):
 # the o-series (o1, o3, o4-mini, ...) and the GPT-5 family onwards.  The
-# ``-chat`` variants (gpt-5-chat-latest) are non-reasoning and accept it.
+# retired ``-chat`` variants (gpt-5-chat-latest) accepted it; their successor,
+# the bare ``chat-latest`` alias, does not (checked against the API, 2026-11-28).
 # Matched after any vendor prefix ("openai/o3" on a gateway).  Issue #195.
 _NO_EXPLICIT_TEMPERATURE = re.compile(r"^(?:o\d|gpt-(?:[5-9]|\d{2,}))")
 
@@ -605,9 +606,11 @@ def _supports_temperature(model: str) -> bool:
 
     Returns:
         ``False`` for OpenAI reasoning models (o-series, GPT-5 and later,
-        except ``-chat`` variants), ``True`` otherwise.
+        except ``-chat`` variants) and ``chat-latest``, ``True`` otherwise.
     """
     name = model.lower().rsplit("/", 1)[-1]
+    if name == "chat-latest":
+        return False
     if "-chat" in name:
         return True
     return _NO_EXPLICIT_TEMPERATURE.match(name) is None

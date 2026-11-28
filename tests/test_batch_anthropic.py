@@ -36,7 +36,7 @@ def patch_anthropic():
 
 def _make_batch_request(
     idx: int = 0,
-    model: str = "claude-sonnet-4-20250514",
+    model: str = "claude-sonnet-5-5",
     temperature: float | None = 0.2,
 ) -> BatchRequest:
     return BatchRequest(
@@ -65,7 +65,7 @@ def _make_succeeded_entry(custom_id: str, content: str = '{"result": "ok"}'):
                     cache_creation_input_tokens=200,
                     cache_read_input_tokens=7,
                 ),
-                model="claude-sonnet-4-20250514",
+                model="claude-sonnet-5-5",
             ),
         ),
     )
@@ -120,7 +120,7 @@ class TestAnthropicSubmitBatch:
         req = requests[0]
         assert req["custom_id"] == "row-0"
         assert "system" in req["params"]
-        assert req["params"]["model"] == "claude-sonnet-4-20250514"
+        assert req["params"]["model"] == "claude-sonnet-5-5"
         # System should be separated from messages
         assert all(m["role"] != "system" for m in req["params"]["messages"])
 
@@ -178,13 +178,15 @@ class TestAnthropicBatchTemperature:
 
     @pytest.mark.asyncio
     async def test_claude_4_batch_keeps_temperature(self):
-        _, params = await self._submit([_make_batch_request(0)])
+        _, params = await self._submit([_make_batch_request(0, model="claude-sonnet-4-5")])
 
         assert params[0]["temperature"] == 0.2
 
     @pytest.mark.asyncio
     async def test_none_temperature_is_never_sent(self):
-        _, params = await self._submit([_make_batch_request(0, temperature=None)])
+        _, params = await self._submit(
+            [_make_batch_request(0, temperature=None, model="claude-sonnet-4-5")]
+        )
 
         assert "temperature" not in params[0]
 
@@ -565,7 +567,7 @@ class TestAnthropicGroundingSchemaWarning:
         with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
             await client.complete(
                 messages=[{"role": "user", "content": "search for something"}],
-                model="claude-sonnet-4-20250514",
+                model="claude-sonnet-5-5",
                 temperature=0.2,
                 max_tokens=1000,
                 response_format=response_format,
@@ -606,7 +608,7 @@ class TestBatchAttachments:
                     ],
                 },
             ],
-            model="claude-sonnet-4-20250514",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=4000,
         )

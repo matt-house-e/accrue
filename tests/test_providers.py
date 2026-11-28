@@ -656,7 +656,7 @@ class TestAnthropicClient:
 
         result = await client.complete(
             messages=[{"role": "user", "content": "hi"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=1000,
             response_format=response_format,
@@ -723,7 +723,7 @@ class TestAnthropicClient:
 
         result = await client.complete(
             messages=[{"role": "user", "content": "hi"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=1000,
         )
@@ -767,7 +767,7 @@ class TestAnthropicClient:
             name="analyze",
             fields={"f1": "Estimate something"},
             client=client,
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             system_prompt_header="A long static domain briefing.",
         )
 
@@ -819,7 +819,7 @@ class TestAnthropicClient:
 
         await client.complete(
             messages=[{"role": "user", "content": "hi"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=1000,
             response_format={"type": "json_object"},
@@ -846,7 +846,7 @@ class TestAnthropicClient:
 
         await client.complete(
             messages=[{"role": "user", "content": "hi"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=1000,
         )
@@ -883,7 +883,7 @@ class TestAnthropicClient:
 
         await client.complete(
             messages=[{"role": "user", "content": "hi"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=1000,
             response_format=response_format,
@@ -913,7 +913,7 @@ class TestAnthropicClient:
 
         await client.complete(
             messages=[{"role": "user", "content": "hi"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=1000,
             tools=[
@@ -958,7 +958,7 @@ class TestAnthropicClient:
 
         await client.complete(
             messages=[{"role": "user", "content": "hi"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=1000,
             tools=[
@@ -1018,7 +1018,7 @@ class TestAnthropicClient:
 
         result = await client.complete(
             messages=[{"role": "user", "content": "search"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=1000,
             tools=[{"type": "web_search"}],
@@ -1055,7 +1055,7 @@ class TestAnthropicClient:
             for _ in range(5):
                 await client.complete(
                     messages=[{"role": "user", "content": "hi"}],
-                    model="claude-sonnet-4-5-20250929",
+                    model="claude-sonnet-5-5",
                     temperature=0.2,
                     max_tokens=1000,
                     response_format=response_format,
@@ -1093,7 +1093,7 @@ class TestAnthropicClient:
         with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
             await client.complete(
                 messages=[{"role": "user", "content": "hi"}],
-                model="claude-sonnet-4-5-20250929",
+                model="claude-sonnet-5-5",
                 temperature=0.2,
                 max_tokens=1000,
                 response_format=response_format,
@@ -1127,7 +1127,7 @@ class TestAnthropicClient:
             for _ in range(3):
                 await client_a.complete(
                     messages=[{"role": "user", "content": "hi"}],
-                    model="claude-sonnet-4-5-20250929",
+                    model="claude-sonnet-5-5",
                     temperature=0.2,
                     max_tokens=1000,
                     response_format=response_format,
@@ -1142,7 +1142,7 @@ class TestAnthropicClient:
         with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
             await client_b.complete(
                 messages=[{"role": "user", "content": "hi"}],
-                model="claude-sonnet-4-5-20250929",
+                model="claude-sonnet-5-5",
                 temperature=0.2,
                 max_tokens=1000,
                 response_format=response_format,
@@ -2244,7 +2244,7 @@ class TestAnthropicAttachments:
         client, mock_inner = self._client()
         await client.complete(
             messages=_doc_message(title="report.pdf"),
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=100,
         )
@@ -2268,7 +2268,7 @@ class TestAnthropicAttachments:
         client, mock_inner = self._client()
         await client.complete(
             messages=_doc_message(title=None),
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=100,
         )
@@ -2280,7 +2280,7 @@ class TestAnthropicAttachments:
         client, mock_inner = self._client()
         await client.complete(
             messages=[{"role": "user", "content": "plain"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=0.2,
             max_tokens=100,
         )
@@ -2312,7 +2312,7 @@ class TestAnthropicTruncation:
     async def _complete(client):
         return await client.complete(
             messages=[{"role": "user", "content": "x"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=None,
             max_tokens=100,
         )
@@ -2340,7 +2340,7 @@ class TestAnthropicTruncation:
         from accrue.steps.llm import LLMStep
 
         client = self._client('{"f1": "cut', "max_tokens")
-        step = LLMStep(name="s", fields={"f1": "x"}, model="claude-sonnet-4-5", client=client)
+        step = LLMStep(name="s", fields={"f1": "x"}, model="claude-sonnet-5-5", client=client)
         with pytest.raises(LLMAPIError):
             await step.run(StepContext(row={"a": 1}, fields={}, prior_results={}))
         # No parse retries: each would resend the full request, attachments included.
@@ -2455,7 +2455,7 @@ class TestAnthropicSchemaTooComplex:
     async def _complete(client):
         return await client.complete(
             messages=[{"role": "user", "content": "x"}],
-            model="claude-sonnet-4-5-20250929",
+            model="claude-sonnet-5-5",
             temperature=None,
             max_tokens=100,
         )
@@ -2485,7 +2485,7 @@ class TestAnthropicSchemaTooComplex:
         from accrue.steps.llm import LLMStep
 
         client, inner = self._client("Schema is too complex for compilation")
-        step = LLMStep(name="s", fields={"a": "x"}, model="claude-sonnet-4-5", client=client)
+        step = LLMStep(name="s", fields={"a": "x"}, model="claude-sonnet-5-5", client=client)
         with pytest.raises(LLMAPIError):
             await step.run(StepContext(row={"k": 1}, fields={}, prior_results={}))
         assert inner.messages.create.await_count == 1

@@ -141,8 +141,7 @@ LLMStep("classify",
             "type": "Number",
         },
     },
-    model="gpt-4.1-nano",  # Simple classification = cheapest model
-    temperature=0.0,         # Deterministic (not accepted by Claude 5.x)
+    model="gpt-6-luna",  # Simple classification = cheapest model
 )
 ```
 

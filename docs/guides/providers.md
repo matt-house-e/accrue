@@ -23,7 +23,7 @@ OpenAI uses the Responses API natively, which enables web search and structured 
 
 **Cached tokens:** OpenAI caches long prompt prefixes automatically and reports the hit as `cached_tokens` inside its input count (newer SDKs also report `cache_write_tokens`). Accrue moves them into `cache_read_tokens` and `cache_write_tokens`, so `prompt_tokens` is the uncached input, the same split as Anthropic. `total_tokens` is unchanged.
 
-**Temperature:** OpenAI reasoning models (the o-series, such as `o3` and `o4-mini`, and GPT-5 onwards) reject an explicit `temperature` with a 400. Accrue leaves it out for those model names, on the realtime and batch paths (where batch requests also send `max_completion_tokens` in place of `max_tokens`, which those models reject on Chat Completions), and logs a warning once if the dropped value was not `1.0`. The `-chat` variants (`gpt-5-chat-latest`) still get it. The gate is by model name only: GPT-5.1 and later accept `temperature` when reasoning effort is `none`, so for that case pass `provider_kwargs={"temperature": ..., "reasoning": {"effort": "none"}}`, which still overrides.
+**Temperature:** OpenAI reasoning models (the o-series, such as `o3` and `o4-mini`, and GPT-5 onwards) reject an explicit `temperature` with a 400. Accrue leaves it out for those model names, on the realtime and batch paths (where batch requests also send `max_completion_tokens` in place of `max_tokens`, which those models reject on Chat Completions), and logs a warning once if the dropped value was not `1.0`. The retired `-chat` variants (`gpt-5-chat-latest`) still get it; `chat-latest`, which replaced them, rejects any value but the default and does not. The gate is by model name only: GPT-5.1 and later accept `temperature` when reasoning effort is `none`, so for that case pass `provider_kwargs={"temperature": ..., "reasoning": {"effort": "none"}}`, which still overrides.
 
 ## Anthropic
 
@@ -142,6 +142,27 @@ LLMStep("analyze", fields={...}, model="meta-llama/Llama-3-70b-chat-hf",
 
 When `base_url` is set, structured output auto-detection falls back to `json_object` (since third-party APIs may not support `json_schema`). Override with `structured_outputs=True` if your API supports it.
 
+## Behind a proxy that re-signs HTTPS
+
+`OpenAIClient`, `AnthropicClient` and `GoogleClient` all take `http_client=`, the SDK's own async HTTP client. Build one that trusts the proxy's CA bundle instead of turning verification off, and pass `api_key` explicitly with it. Current SDKs (openai 3.x, anthropic 2.x, google-genai 3.x) use `httpx2`; older ones use `httpx`:
+
+```python
+import os, ssl
+try:
+    import httpx2 as httpx   # current SDKs
+except ImportError:
+    import httpx             # older SDKs
+from accrue import LLMStep
+from accrue.providers import AnthropicClient
+
+ssl_ctx = ssl.create_default_context(cafile="ca-bundle.pem")
+client = AnthropicClient(
+    api_key=os.environ["ANTHROPIC_API_KEY"],
+    http_client=httpx.AsyncClient(verify=ssl_ctx),
+)
+LLMStep("enrich", fields={...}, model="claude-sonnet-5-5", client=client)
+```
+
 ## Feature comparison
 
 | Feature | OpenAI | Anthropic | Google | OpenAI-compatible |
@@ -223,7 +244,7 @@ LLMStep("sensitive",
 )
 ```
 
-`provider_kwargs` works for both realtime and batch execution. They are not included in cache keys, so you can iterate on provider-specific features without invalidating your cache.
+`provider_kwargs` works for both realtime and batch execution. They are part of the cache key, so changing them re-runs the step.
 
 ## Gotchas
 

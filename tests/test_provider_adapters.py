@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import typing
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -100,11 +101,15 @@ async def _complete(client, model="gpt-4.1-mini", temperature=0.2, **kw):
 class TestGoogleHttpClient:
     def test_custom_async_client_is_used(self):
         _real_genai()
-        import httpx
+        from google.genai import types as genai_types
 
         from accrue.steps.providers.google import GoogleClient
 
-        http = httpx.AsyncClient()
+        # google-genai 3.x types this option as httpx2.AsyncClient, older
+        # releases as httpx.AsyncClient: build whichever the installed SDK takes.
+        annotation = genai_types.HttpOptions.model_fields["httpx_async_client"].annotation
+        async_client_cls = next(a for a in typing.get_args(annotation) if a is not type(None))
+        http = async_client_cls()
         inner = GoogleClient(api_key="test", http_client=http)._get_client()
         assert inner._api_client._http_options.httpx_async_client is http
 
@@ -376,7 +381,19 @@ class TestOpenAIUsage:
 class TestOpenAITemperatureGate:
     @pytest.mark.parametrize(
         "model",
-        ["o1", "o3", "o3-mini", "o4-mini", "gpt-5", "gpt-5-mini", "gpt-5.1", "gpt-6.2-astra"],
+        [
+            "o1",
+            "o3",
+            "o3-mini",
+            "o4-mini",
+            "gpt-5",
+            "gpt-5-mini",
+            "gpt-5.1",
+            "gpt-6.2-astra",
+            # Rejects a non-default temperature on both endpoints, unlike the
+            # retired gpt-5.x-chat-latest models it replaced.
+            "chat-latest",
+        ],
     )
     def test_reasoning_models_reject(self, model):
         assert _supports_temperature(model) is False

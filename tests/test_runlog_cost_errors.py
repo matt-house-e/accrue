@@ -58,7 +58,7 @@ def _anthropic_step(create: AsyncMock) -> LLMStep:
         name="analyze",
         fields={"f1": "Estimate something"},
         client=client,
-        model="claude-sonnet-4-5-20250929",
+        model="claude-sonnet-5-5",
         system_prompt_header="A long static domain briefing.",
         cache=False,
     )

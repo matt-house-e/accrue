@@ -9,21 +9,24 @@ Prices change. Confirm them before quoting a cost: [Anthropic](https://platform.
 | `claude-haiku-5-5` | Anthropic | $0.10 / $0.50 (prompts up to 100K tokens) | High-volume classification and extraction | 2026-11-28 |
 | `claude-sonnet-5-5` | Anthropic | $2 / $10 | Quality and reasoning | 2026-11-28 |
 | `claude-opus-5-5` | Anthropic | $4 / $20 | Hardest judgement, complex analysis | 2026-11-28 |
-| `gpt-4.1-nano` | OpenAI | $0.10 / $0.40 | Simple classification | 2026-03-26 |
-| `gpt-4.1-mini` | OpenAI | $0.40 / $1.60 | Accrue's default | 2026-03-26 |
-| `gpt-4.1` | OpenAI | $2.00 / $8.00 | Complex inference | 2026-03-26 |
-| `o4-mini` | OpenAI | $1.10 / $4.40 | Step-by-step reasoning (realtime only) | 2026-03-26 |
-| `gemini-2.5-flash` | Google | $0.30 / $2.50 | Google Search grounding | 2026-03-26 |
+| `gpt-6-luna` | OpenAI | $0.10 / $0.50 | Classification and standard enrichment | 2026-11-28 |
+| `gpt-6.1-terra` | OpenAI | $1 / $5 | Step-by-step reasoning | 2026-11-28 |
+| `gpt-6.2-sol` | OpenAI | $2 / $10 | Complex inference | 2026-11-28 |
+| `gpt-4.1-mini` | OpenAI | $0.40 / $1.60 | Accrue's default. Deprecated: shuts down 2027-01-14 | 2026-11-28 |
+| `gemini-3.5-flash-lite` | Google | $0.30 / $2.50 | Google Search grounding | 2026-11-28 |
 
 - Batch APIs (OpenAI, Anthropic) are 50% off both directions.
 - Claude Haiku 5.5 costs more for prompts over 100K tokens ($0.50 / $2.50).
 - Anthropic web search costs $10 per 1,000 searches on top of tokens, and search results count as input tokens.
+- OpenAI retired `gpt-4.1-nano` and `o4-mini` on 2026-10-23, and `gpt-4.1-mini` (accrue's default) and `gpt-4.1` shut down on 2027-01-14 (OpenAI's replacement for both: `gpt-6-luna`). Set `model=` explicitly on OpenAI steps.
+- `gemini-2.5-flash` is deprecated; from 2026-12-01 Google routes it to `gemini-3.5-flash-lite`. Google Search grounding on Gemini 3.x is free for 5,000 requests a month, then $14 per 1,000.
+- The `gpt-5.x`/`gpt-6.x` models are reasoning models: accrue leaves out `temperature`, and their reasoning tokens count against `max_tokens`.
 
 ### Selection
 
-1. Simple classification or tagging → `claude-haiku-5-5` or `gpt-4.1-nano`
-2. Standard enrichment (company research, qualification) → `gpt-4.1-mini` or `claude-haiku-5-5`
-3. Needs reasoning or nuance → `claude-sonnet-5-5` or `gpt-4.1`
+1. Simple classification or tagging → `claude-haiku-5-5` or `gpt-6-luna`
+2. Standard enrichment (company research, qualification) → `gpt-6-luna` or `claude-haiku-5-5`
+3. Needs reasoning or nuance → `claude-sonnet-5-5` or `gpt-6.2-sol`
 4. The hardest calls, small row counts → `claude-opus-5-5`
 5. PDFs or other documents → a `claude-*` model with `attachments=`
 6. Needs current data → any model + `grounding=True`
@@ -81,14 +84,14 @@ LLMStep("analyze", fields={...}, model="llama3", base_url="http://localhost:1143
 ## OpenAI
 
 ```python
-# Reasoning models (o-series, gpt-5.x), realtime (Responses API). Not for gpt-4.1.
+# Reasoning effort (o-series, gpt-5.x and later) on a realtime step (Responses API). Not for gpt-4.1.
 provider_kwargs={"reasoning": {"effort": "low"}}
 
 # Don't store requests (sensitive data)
 provider_kwargs={"store": False}
 ```
 
-Accrue doesn't send `temperature` to reasoning models. Keep reasoning models on realtime steps: `batch=True` goes through Chat Completions, which takes different options (`reasoning_effort`), and rows that fall back to realtime would then send the wrong one.
+Accrue doesn't send `temperature` to reasoning models, or to `chat-latest` (it rejects any value but the default). Reasoning models work with `batch=True`: accrue sends `max_completion_tokens` and no `temperature`, which the Batch API accepts (checked 2026-11-28). The catch is effort: batch goes through Chat Completions, which takes `reasoning_effort` rather than `reasoning`, and rows that fall back to realtime would then send the wrong one. So on a batch step with a reasoning model, leave effort at the model's default.
 
 ## Google
 
@@ -192,4 +195,4 @@ print(f"~${total:.2f}")
 | Batch API | Yes | Yes | No | No |
 | Document attachments | No | Yes | No | No |
 | Prompt caching | Automatic (provider) | Automatic (accrue sets `cache_control`) | No | Varies |
-| Reasoning / thinking | o-series, gpt-5.x | On by default on 5.x | Model-dependent | Varies |
+| Reasoning / thinking | o-series, gpt-5.x and later | On by default on 5.x | Model-dependent | Varies |

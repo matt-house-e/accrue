@@ -129,4 +129,4 @@ The Anthropic adapter uses the Message Batches API. System messages automaticall
 - **Long-running.** Batches can take minutes to hours depending on provider load and batch size. The `batch_timeout` config (default 24 hours) controls the maximum wait.
 - **Enable caching.** Without caching, re-running a pipeline resubmits all rows. The `for_batch()` preset enables caching by default.
 - **Enable checkpointing.** If the process crashes mid-poll, checkpointing lets you resume without resubmitting completed steps. The `for_batch()` preset enables this too.
-- **`provider_kwargs` are not included in the cache key.** Changing `provider_kwargs` between runs will not invalidate cached results.
+- **`provider_kwargs` are part of the cache key.** Changing `provider_kwargs` between runs re-runs (and resubmits) the step.

@@ -44,10 +44,13 @@ For LLMStep:
 - Prior results (merged outputs from dependency steps)
 - Field specs (prompts, types, formats, enums, examples, bad_examples, defaults)
 - Model name
-- Temperature
+- Temperature and `max_tokens`
 - System prompt (hashed)
 - System prompt header (hashed)
-- Grounding config (domains, location, max_searches)
+- Grounding config (domains, location, max_searches, its `provider_kwargs`)
+- Output schema
+- `provider_kwargs` (so changing thinking mode or effort level re-runs the step)
+- Attachments (hashed by content, not path)
 
 For FunctionStep:
 - Step name
@@ -60,7 +63,6 @@ For FunctionStep:
 These can be changed without invalidating cached results:
 
 - `sources_field` -- change the citation output field name freely.
-- `provider_kwargs` -- iterate on thinking mode, effort level, etc.
 - Hook configuration.
 - `max_workers`, `max_retries`, and other runtime config.
 
