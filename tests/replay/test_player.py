@@ -5,6 +5,10 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -25,7 +29,7 @@ from ._cassette import (
     normalise_body,
     normalise_request,
 )
-from .conftest import replaying, skip_reason
+from .conftest import pinned_version, replaying, skip_reason, strict
 
 URL = "https://api.anthropic.com/v1/messages"
 JSON_TYPE = {"content-type": "application/json"}
@@ -140,6 +144,17 @@ class TestMatching:
             player.answer(request, request.read(), http)
         assert "text/csv" in player.problems()[0]
 
+    def test_a_body_that_cannot_be_read_fails(self, http, monkeypatch):
+        player = Player(tape())
+        player.install(monkeypatch)
+
+        async def post():
+            await http.AsyncClient().post(URL, content=iter([b"x"]))
+
+        with pytest.raises(CassetteMismatch, match="cannot read the request body"):
+            asyncio.run(post())
+        assert player.problems()
+
 
 class TestProse:
     WORDING = edited(system=[{"type": "text", "text": "Other words."}])
@@ -169,6 +184,26 @@ class TestProse:
             send(player, http, {**self.WORDING, "temperature": 0.2})
         assert "+ $.temperature" in str(failure.value)
         assert "$.system" not in str(failure.value)
+
+    @pytest.mark.parametrize("text", ["", "  "])
+    def test_an_emptied_prompt_is_not_wording(self, http, text):
+        player = Player(tape(interaction()))
+        with pytest.raises(CassetteMismatch, match=r"\$\.messages\[0\]\.content"):
+            send(player, http, edited(messages=[{"role": "user", "content": text}]))
+
+    def test_the_same_prompt_for_different_rows_is_not_wording(self, http):
+        rows = [edited(messages=[{"role": "user", "content": f"row {n}"}]) for n in range(2)]
+        player = Player(tape(*map(interaction, rows)))
+        for _ in rows:
+            send(player, http, rows[0])
+        with pytest.raises(CassetteMismatch, match=r"\[0\] and \[1\] differ, but the same body"):
+            player.finish()
+
+    def test_the_least_drift_wins(self, http):
+        rows = [edited(messages=[{"role": "user", "content": f"row {n}"}]) for n in range(2)]
+        player = Player(tape(interaction(rows[0]), interaction(rows[1], reply="two")))
+        reworded = {**rows[1], "system": self.WORDING["system"]}
+        assert send(player, http, reworded) == "two"
 
     def test_schema_descriptions_are_not_prose(self):
         old = {"output_config": {"format": {"schema": {"description": "a"}}}}
@@ -276,7 +311,8 @@ class TestThroughThePipeline:
 
     @pytest.fixture
     def run(self):
-        pytest.importorskip("anthropic")
+        if not strict():
+            pytest.importorskip("anthropic")
         from accrue.providers import AnthropicClient
 
         def go():
@@ -356,7 +392,8 @@ class TestThroughThePipeline:
 
 
 class TestFixture:
-    def test_a_missing_cassette_fails(self, cassette):
+    def test_a_missing_cassette_fails(self, cassette, monkeypatch):
+        monkeypatch.setattr(conftest, "installed_version", pinned_version)
         with pytest.raises(CassetteMismatch, match="no cassette 'openai/not_recorded'"):
             cassette("openai/not_recorded")
 
@@ -369,9 +406,51 @@ class TestFixture:
         with pytest.raises(pytest.fail.Exception, match="not installed"):
             cassette("openai/anything")
 
-    def test_another_sdk_major_skips(self, monkeypatch):
-        monkeypatch.setattr(conftest, "installed_version", lambda provider: "1.9.0")
-        old = Cassette("anthropic/x", {"sdk": {"anthropic": "2.1.0"}})
-        assert skip_reason("anthropic", old) == "recorded with anthropic 2.1.0, 1.9.0 is installed"
-        same = Cassette("anthropic/x", {"sdk": {"anthropic": "1.0.0"}})
-        assert skip_reason("anthropic", same) is None
+    def test_only_the_pinned_sdk_version_replays(self, monkeypatch):
+        pinned = pinned_version("anthropic")
+        monkeypatch.setattr(conftest, "installed_version", lambda provider: "0.0.1")
+        expected = f"anthropic 0.0.1 is installed, constraints.txt has {pinned}"
+        assert skip_reason("anthropic") == expected
+        monkeypatch.setattr(conftest, "installed_version", lambda provider: pinned)
+        assert skip_reason("anthropic") is None
+
+    @pytest.mark.parametrize("provider", sorted(conftest.SDKS))
+    def test_every_sdk_is_pinned(self, provider):
+        assert pinned_version(provider)
+
+    @pytest.mark.parametrize("leave", [pytest.skip, pytest.fail, pytest.xfail])
+    def test_leaving_early_does_not_hide_a_mismatch(self, leave, monkeypatch):
+        with pytest.raises(CassetteMismatch, match="never requested"):
+            with replaying(tape(interaction()), monkeypatch):
+                leave("early")
+
+
+MISMATCH_TEST = """
+import pytest
+from tests.replay._cassette import CassetteMismatch
+{marker}
+def test_it():
+    raise {error}
+"""
+
+
+@pytest.mark.parametrize(
+    ("marker", "error", "failed"),
+    [
+        ("@pytest.mark.xfail(strict=True)", "CassetteMismatch('x')", True),
+        ("@pytest.mark.xfail(strict=True)", "AssertionError('x')", False),
+        ("", "CassetteMismatch('x')", True),
+    ],
+)
+def test_a_mismatch_fails_under_xfail(tmp_path, marker, error, failed):
+    """Run pytest for real: the report hook is what decides the outcome."""
+    (tmp_path / "test_x.py").write_text(MISMATCH_TEST.format(marker=marker, error=error))
+    (tmp_path / "conftest.py").write_text(
+        "from tests.replay.conftest import pytest_runtest_makereport  # noqa: F401"
+    )
+    (tmp_path / "pytest.ini").write_text("[pytest]")
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).parents[2])}
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)]
+    run = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert run.returncode == (1 if failed else 0), run.stdout
+    assert ("1 failed" if failed else "1 xfailed") in run.stdout

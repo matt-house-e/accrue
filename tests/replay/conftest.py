@@ -8,11 +8,12 @@ import importlib.util
 import os
 import sys
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-from ._cassette import Cassette, Player, cassette_path
+from ._cassette import Cassette, CassetteMismatch, Player, cassette_path
 
 #: ``provider`` (the cassette's directory) to its SDK's module and distribution.
 SDKS = {
@@ -22,6 +23,8 @@ SDKS = {
 }
 
 KEY_VARS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY")
+
+CONSTRAINTS = Path(__file__).parent / "constraints.txt"
 
 _prose_drift: list[str] = []
 
@@ -42,15 +45,24 @@ def installed_version(provider: str) -> str | None:
     return importlib.metadata.version(distribution)
 
 
-def skip_reason(provider: str, recorded: Cassette | None) -> str | None:
-    """Why a scenario cannot run in this environment, or ``None`` if it can."""
+def pinned_version(provider: str) -> str:
+    """Version of *provider*'s SDK in ``constraints.txt``."""
+    prefix = SDKS[provider][1] + "=="
+    lines = CONSTRAINTS.read_text(encoding="utf-8").splitlines()
+    return next(line[len(prefix) :].strip() for line in lines if line.startswith(prefix))
+
+
+def skip_reason(provider: str) -> str | None:
+    """Why a scenario cannot run in this environment, or ``None`` if it can.
+
+    The unit-test jobs install whatever SDK is newest. A release must not turn
+    them red, so only the pinned version replays outside strict mode.
+    """
     version = installed_version(provider)
     if version is None:
         return f"the {provider} SDK is not installed"
-    recorded_with = (recorded.meta.get("sdk") or {}).get(provider) if recorded else None
-    if recorded_with and recorded_with.split(".")[0] != version.split(".")[0]:
-        # A major SDK version can send a different API version by default.
-        return f"recorded with {provider} {recorded_with}, {version} is installed"
+    if version != pinned_version(provider):
+        return f"{provider} {version} is installed, constraints.txt has {pinned_version(provider)}"
     return None
 
 
@@ -101,10 +113,10 @@ def replaying(recorded: Cassette, monkeypatch: pytest.MonkeyPatch) -> Iterator[P
     with monkeypatch.context() as patch:
         isolate_provider_env(patch, dict.fromkeys(KEY_VARS, "replay-fake-key"))
         player.install(patch)
-        failure: Exception | None = None
+        failure: BaseException | None = None
         try:
             yield player
-        except Exception as exc:
+        except (Exception, pytest.fail.Exception, pytest.skip.Exception) as exc:
             failure = exc
     _prose_drift.extend(player.prose_drift)
     try:
@@ -118,25 +130,54 @@ def replaying(recorded: Cassette, monkeypatch: pytest.MonkeyPatch) -> Iterator[P
 @pytest.fixture
 def cassette(
     _block_network, _scrub_provider_env_vars, monkeypatch
-) -> Callable[[str], contextlib.AbstractContextManager[Player]]:
+) -> Iterator[Callable[[str], contextlib.AbstractContextManager[Player]]]:
     """Open a cassette: ``with cassette("anthropic/realtime") as tape: ...``.
 
     The network kill stays in place; the player replaces it inside the block
     and never holds a reference to the real ``send``.
     """
 
+    opened: list[str] = []
+    entered: list[str] = []
+
+    @contextlib.contextmanager
+    def enter(name: str, recorded: Cassette) -> Iterator[Player]:
+        entered.append(name)
+        with replaying(recorded, monkeypatch) as player:
+            yield player
+
     def open_cassette(name: str) -> contextlib.AbstractContextManager[Player]:
         provider = name.split("/")[0]
         path = cassette_path(name)
-        recorded = Cassette.load(path, name) if path.is_file() else None
-        reason = skip_reason(provider, recorded)
+        reason = skip_reason(provider)
         if reason is not None and not strict():
             pytest.skip(reason)
         if installed_version(provider) is None:
             pytest.fail(f"ACCRUE_REPLAY_STRICT is set and {reason}", pytrace=False)
-        return replaying(recorded or Cassette.load(path, name), monkeypatch)
+        recorded = Cassette.load(path, name)
+        opened.append(name)
+        return enter(name, recorded)
 
-    return open_cassette
+    yield open_cassette
+    assert entered == opened, "a cassette was opened without `with`, so nothing was checked"
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    """A cassette mismatch fails the test even under ``xfail``.
+
+    An expected failure is about what accrue makes of the response. Without this
+    it would also swallow a changed request.
+    """
+    report = (yield).get_result()
+    exc = call.excinfo.value if call.excinfo else None
+    while exc is not None and not isinstance(exc, CassetteMismatch):
+        exc = exc.__cause__ or exc.__context__
+    if exc is not None and report.outcome == "skipped":
+        report.outcome = "failed"
+        report.longrepr = f"{type(exc).__name__}: {exc}"
+        if hasattr(report, "wasxfail"):
+            del report.wasxfail
 
 
 def pytest_terminal_summary(terminalreporter):

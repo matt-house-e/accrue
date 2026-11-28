@@ -204,10 +204,15 @@ def _is_text(value: Any) -> bool:
     return isinstance(value, str) or (isinstance(value, dict) and "$blob" in value)
 
 
+def _is_blank(value: Any) -> bool:
+    return isinstance(value, str) and not value.strip()
+
+
 def diff_json(recorded: Any, sent: Any, path: str = "$") -> list[Difference]:
     """Differences between two bodies. Key order is ignored, list order is not."""
     if _is_prose_path(path) and _is_text(recorded) and _is_text(sent):
-        loose = PROSE_MATCHING == "loose"
+        # Other words are drift. Losing the prompt altogether is not.
+        loose = PROSE_MATCHING == "loose" and _is_blank(recorded) == _is_blank(sent)
         return [] if recorded == sent else [Difference("~", path, recorded, sent, prose=loose)]
     out: list[Difference] = []
     if isinstance(recorded, dict) and isinstance(sent, dict):
@@ -353,8 +358,9 @@ def http_modules() -> list[Any]:
     for name in HTTP_MODULES:
         try:
             found.append(importlib.import_module(name))
-        except ModuleNotFoundError:
-            continue
+        except ModuleNotFoundError as exc:
+            if exc.name != name:  # installed, but broken
+                raise
     return found
 
 
@@ -377,17 +383,25 @@ class Player:
         self.responses: list[Any] = []
         self.prose_drift: list[str] = []
         self._problems: list[str] = []
-        self._used: set[int] = set()
+        self._used: dict[int, Request] = {}
 
     def install(self, monkeypatch: Any) -> None:
         """Patch the same four ``send`` methods the network kill patches."""
         for module in http_modules():
 
             async def async_send(_client, request, *, _module=module, **_kwargs):
-                return self.answer(request, await request.aread(), _module)
+                try:
+                    content = await request.aread()
+                except Exception as exc:
+                    raise self._fail(f"cannot read the request body: {exc!r}") from exc
+                return self.answer(request, content, _module)
 
             def sync_send(_client, request, *, _module=module, **_kwargs):
-                return self.answer(request, request.read(), _module)
+                try:
+                    content = request.read()
+                except Exception as exc:
+                    raise self._fail(f"cannot read the request body: {exc!r}") from exc
+                return self.answer(request, content, _module)
 
             monkeypatch.setattr(module.AsyncClient, "send", async_send)
             monkeypatch.setattr(module.Client, "send", sync_send)
@@ -407,7 +421,7 @@ class Player:
     def _match(self, http_request: Any, content: bytes) -> Response:
         try:
             sent = normalise_request(http_request, content)
-        except (CassetteMismatch, ValueError) as exc:
+        except Exception as exc:
             raise self._fail(str(exc)) from exc
         self.requests.append(sent)
 
@@ -416,16 +430,15 @@ class Player:
             for index, interaction in enumerate(self.cassette.interactions)
             if index not in self._used
         ]
-        # An exact match wins, then one that differs only in wording. Equal
+        # An exact match wins, then the one that differs least in wording. Equal
         # candidates are used first-in, first-out, which replays polling.
-        chosen = next((c for c in candidates if not c[1]), None) or next(
-            (c for c in candidates if all(d.prose for d in c[1])), None
-        )
+        usable = [c for c in candidates if all(d.prose for d in c[1])]
+        chosen = min(usable, key=lambda c: len(c[1]), default=None)
         if chosen is None:
             raise self._fail(self._explain(sent, candidates))
 
         index, drift = chosen
-        self._used.add(index)
+        self._used[index] = sent
         self.prose_drift += [f"{self.cassette.name} [{index}] {d}" for d in drift]
         response = self.cassette.interactions[index].response
         self.responses.append(response.json)
@@ -457,6 +470,14 @@ class Player:
     def problems(self) -> list[str]:
         """Everything that differed, including recorded requests never made."""
         out = list(self._problems)
+        recorded = [i.request.json for i in self.cassette.interactions]
+        used = sorted(self._used)
+        for n, i in enumerate(used):
+            for j in used[n + 1 :]:
+                # Loose wording must not hide every row getting the same prompt.
+                same = self._used[i].json == self._used[j].json
+                if same and recorded[i] != recorded[j]:
+                    out.append(f"interactions [{i}] and [{j}] differ, but the same body was sent")
         total = len(self.cassette.interactions)
         unused = [i for i in range(total) if i not in self._used]
         if unused:

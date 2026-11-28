@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest
 
 from ._cassette import CASSETTE_DIR, PINNED_HEADERS, RESPONSE_HEADERS, SCHEMA_VERSION
+from ._redact import scan
 
 MAX_CASSETTE_BYTES = 50_000
 MAX_TOTAL_BYTES = 1_000_000
@@ -16,26 +16,6 @@ MAX_TOTAL_BYTES = 1_000_000
 #: Hand-written interactions, by cassette. Only transient errors that cannot be
 #: provoked on demand (429, 5xx) belong here.
 SYNTHETIC: dict[str, int] = {}
-
-_LONG_ID = r"(?!REPLAY\d{4}\b)(?=\w*\d)[A-Za-z0-9_-]{16,}"
-FORBIDDEN = {
-    "API key": r"sk-[A-Za-z0-9_\-]{8,}|AIza[A-Za-z0-9_\-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}"
-    r"|github_pat_\w+|AQ\.[A-Za-z0-9_\-]{20,}",
-    "auth header": r"(?i)x-api-key|authorization|x-goog-api-key|\bbearer\s+\w|set-cookie",
-    "organisation id": r"(?i)\borg[-_][a-z0-9]{8,}|anthropic-organization|openai-organization",
-    "UUID": r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
-    "email address": r"[\w.+-]+@[\w-]+\.[\w.-]+",
-    "provider id": r"\b(?:msg|msgbatch|req|resp|batch|chatcmpl|file|rs|toolu|srvtoolu)[-_]"
-    + _LONG_ID,
-    "unexpected host": r"https?://(?!api\.anthropic\.com/|api\.openai\.com/"
-    r"|generativelanguage\.googleapis\.com/|(?:www\.)?example\.com\b|docs\.claude\.com/"
-    r"|platform\.claude\.com/|docs\.anthropic\.com/|platform\.openai\.com/|ai\.google\.dev/)\S+",
-}
-
-
-def scan(text: str) -> list[str]:
-    """What in *text* must not be published. Never repeats the match itself."""
-    return [label for label, pattern in FORBIDDEN.items() if re.search(pattern, text)]
 
 
 def _all() -> list[Path]:
@@ -81,20 +61,30 @@ def test_total_size():
     assert sum(len(p.read_bytes()) for p in _all()) <= MAX_TOTAL_BYTES
 
 
+ESCAPE = chr(92) + "u"  # the start of a JSON escape
+
+
 @pytest.mark.parametrize(
     ("text", "label"),
     [
         ("sk-" + "ant-api03-abcdefgh1234", "API key"),
         ("AI" + "zaSyA1234567890abcdefghij", "API key"),
         ('"x-api-key": "a"', "auth header"),
-        ("Authorization", "auth header"),
+        ("Authorization: x", "auth header"),
         ("org-" + "abcdefgh12345678", "organisation id"),
         ("0b2f8a1e-1c2d-4e3f-8a9b-0123456789ab", "UUID"),
         ("someone@example.com", "email address"),
         ("msg_01ABCDEFGHJKLMNPQRST", "provider id"),
         ("req_011CABCDEFGHJKLMNPQRST", "provider id"),
         ("chatcmpl-Abc123Abc123Abc123", "provider id"),
+        ("proj_Abc123Abc123Abc123", "provider id"),
+        ("msg_REPLAY0001-01ABCDEFGHJKLMNPQRST", "provider id"),
+        ('{"responseId": "AbC123"}', "account-bound value"),
+        ('{"signature": "EqQBCkYIBRgC"}', "account-bound value"),
         ("https://internal.invalid/x", "unexpected host"),
+        ("https://example.com.internal.invalid/x", "unexpected host"),
+        ('{"a": "s' + ESCAPE + '006b-ant-api03-abcdefgh"}', "API key"),
+        ('{"a": "someone' + ESCAPE + '0040example.com"}', "email address"),
     ],
 )
 def test_scan_catches(text, label):
@@ -103,7 +93,17 @@ def test_scan_catches(text, label):
 
 @pytest.mark.parametrize(
     "text",
-    ["msg_REPLAY0001", "https://www.example.com/a", "message_batches", "json_schema"],
+    [
+        "org-REPLAY0001",
+        "risk-adjusted and task-specific",
+        "prior authorization",
+        "an org_structure chart",
+        '{"url": "https://api.openai.com/v1/files/file-REPLAY0001"}',
+        "msg_REPLAY0001",
+        "https://www.example.com/a",
+        "message_batches",
+        "json_schema",
+    ],
 )
 def test_scan_allows(text):
     assert scan(text) == []

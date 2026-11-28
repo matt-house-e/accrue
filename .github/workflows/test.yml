@@ -79,6 +79,7 @@ jobs:
   # tests/replay/README.md. Runs on every PR; keep it free of path filters.
   replay:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     env:

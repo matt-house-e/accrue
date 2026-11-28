@@ -12,15 +12,15 @@ recording can.
 ## Run them
 
 ```bash
-pip install -e ".[all]"
+pip install -e ".[all]" -c tests/replay/constraints.txt
 pytest tests/replay
 ```
 
-They are part of the default `pytest` run. A scenario skips when its provider's SDK is
-not installed, or when the installed major version is not the one it was recorded with.
-The `replay` CI job sets `ACCRUE_REPLAY_STRICT=1`, which turns both into real runs that
-can fail. On PRs that job installs the versions in `constraints.txt`, so an SDK release
-cannot turn it red. The weekly run installs the newest SDKs to catch exactly that.
+They are part of the default `pytest` run. A scenario skips unless its provider's SDK is
+installed at the version in `constraints.txt`. The `replay` CI job sets
+`ACCRUE_REPLAY_STRICT=1`: nothing skips, and a missing SDK fails. On PRs that job
+installs the pinned versions, so a provider SDK release cannot turn a required check red.
+The weekly run installs the newest SDKs, so a release that changes a request fails there.
 
 ## Read a failure
 
@@ -46,8 +46,14 @@ field is ignored. Key order does not matter, list order does. Strings over 2,000
 characters and document data are compared by hash.
 
 Prompt wording is the exception. A difference only in prompt text (`PROSE_PATHS`) passes
-and is listed as "prompt wording drift" at the end of the run. To make wording strict
-too, set `PROSE_MATCHING = "strict"` in `_cassette.py`.
+and is listed as "prompt wording drift" at the end of the run. An emptied prompt, or the
+same prompt for requests that were different, still fails. Requests whose wording changed
+are matched in order, so a scenario with several rows should run with `max_workers=1` and
+assert what matters about the text itself. To make wording strict too, set
+`PROSE_MATCHING = "strict"` in `_cassette.py`.
+
+A mismatch fails the test even under `xfail`: an expected failure may be about what
+accrue makes of a response, never about the request.
 
 ## Cassettes
 
