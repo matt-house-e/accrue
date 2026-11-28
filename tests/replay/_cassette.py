@@ -11,6 +11,7 @@ How to replay, record and read a failure: ``tests/replay/README.md``.
 from __future__ import annotations
 
 import datetime
+import difflib
 import hashlib
 import importlib
 import json
@@ -48,6 +49,8 @@ RESPONSE_HEADERS = ("content-type", "retry-after")
 
 #: Strings longer than this in a request are stored as a hash and a length.
 BLOB_THRESHOLD = 2000
+#: Prompt text is kept in full up to here, so that wording drift can be read.
+PROSE_BLOB_THRESHOLD = 6000
 
 CASSETTE_DIR = Path(__file__).parent / "cassettes"
 HTTP_MODULES = ("httpx", "httpx2")
@@ -67,17 +70,19 @@ def _blob(text: str) -> dict[str, Any]:
     return {"$blob": "sha256:" + hashlib.sha256(data).hexdigest(), "bytes": len(data)}
 
 
-def normalise_body(value: Any, *, _is_document: bool = False) -> Any:
+def normalise_body(value: Any, _path: str = "$", *, _is_document: bool = False) -> Any:
     """Replace long strings and base64 document data with a hash and a length."""
     if isinstance(value, str):
-        return _blob(value) if _is_document or len(value) > BLOB_THRESHOLD else value
+        limit = PROSE_BLOB_THRESHOLD if _is_prose_path(_path) else BLOB_THRESHOLD
+        return _blob(value) if _is_document or len(value) > limit else value
     if isinstance(value, list):
-        return [normalise_body(v) for v in value]
+        return [normalise_body(v, f"{_path}[{i}]") for i, v in enumerate(value)]
     if isinstance(value, dict):
         # Anthropic: {"type": "base64", "data": ...}. Gemini: {"mimeType": ..., "data": ...}.
         document = value.get("type") == "base64" or "mimeType" in value
         return {
-            k: normalise_body(v, _is_document=document and k == "data") for k, v in value.items()
+            k: normalise_body(v, f"{_path}.{k}", _is_document=document and k == "data")
+            for k, v in value.items()
         }
     return value
 
@@ -189,6 +194,17 @@ class Difference:
         if self.kind == "-":
             return f"- {self.path}: {_short(self.recorded)} (in cassette, not sent)"
         return f"~ {self.path}: {_short(self.recorded)} (cassette) -> {_short(self.sent)} (sent)"
+
+
+def wording_diff(recorded: Any, sent: Any) -> list[str]:
+    """The lines that differ between two prompt texts, or how their sizes changed."""
+    if isinstance(recorded, str) and isinstance(sent, str):
+        lines = difflib.ndiff(recorded.split("\n"), sent.split("\n"))
+        return [line for line in lines if line.startswith(("- ", "+ "))]
+    sizes = [
+        v["bytes"] if isinstance(v, dict) else len(v.encode("utf-8")) for v in (recorded, sent)
+    ]
+    return [f"text too long to store, {sizes[0]} bytes in the cassette, {sizes[1]} sent"]
 
 
 def _short(value: Any, limit: int = 100) -> str:
@@ -444,7 +460,9 @@ class Player:
 
         index, drift = chosen
         self._used[index] = sent
-        self.prose_drift += [f"{self.cassette.name} [{index}] {d}" for d in drift]
+        for d in drift:
+            changed = "".join(f"\n  {line}" for line in wording_diff(d.recorded, d.sent))
+            self.prose_drift.append(f"{self.cassette.name} [{index}] {d.path}{changed}")
         response = self.cassette.interactions[index].response
         self.responses.append(response.json)
         return response

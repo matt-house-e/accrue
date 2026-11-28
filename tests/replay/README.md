@@ -43,10 +43,11 @@ a cassette by hand.
 
 Method, URL, query, the headers in `PINNED_HEADERS` and the whole JSON body. No body
 field is ignored. Key order does not matter, list order does. Strings over 2,000
-characters and document data are compared by hash.
+characters (6,000 for prompt text) and document data are compared by hash.
 
 Prompt wording is the exception. A difference only in prompt text (`PROSE_PATHS`) passes
-and is listed as "prompt wording drift" at the end of the run. An emptied prompt, or the
+and is shown as a line diff under "prompt wording drift" at the end of the run, and as
+a warning on the CI run's page. An emptied prompt, or the
 same prompt for requests that were different, still fails. Requests whose wording changed
 are matched in order, so a scenario with several rows should run with `max_workers=1` and
 assert what matters about the text itself. To make wording strict too, set

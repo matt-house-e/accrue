@@ -300,6 +300,16 @@ def pytest_terminal_summary(terminalreporter):
             terminalreporter.write_line(line)
         terminalreporter.write_line(f"total: {BUDGET.spent} tokens, ceiling {BUDGET.ceiling}")
     if _prose_drift:
-        terminalreporter.section("replay: prompt wording drift (passes)")
-        for line in _prose_drift:
-            terminalreporter.write_line(line)
+        title = f"replay: prompt wording drift in {len(_prose_drift)} requests (passes)"
+        terminalreporter.section(title, yellow=True, bold=True)
+        terminalreporter.write_line("- recorded wording, + wording sent now")
+        for drift in _prose_drift:
+            for line in drift.split("\n"):
+                terminalreporter.write_line(line)
+        if os.environ.get("GITHUB_ACTIONS"):
+            # Shown on the run's page: nobody reads the log of a green job.
+            names = ", ".join(sorted({d.split()[0] for d in _prose_drift}))
+            terminalreporter.write_line(
+                f"::warning title=Prompt wording drift::{names}: the prompt differs from the "
+                "recording. Read the diff in the job log; re-record if it matters."
+            )
