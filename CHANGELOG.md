@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-> **Behaviour change.** `LLMStep`'s default model is now `gpt-6-luna` instead of `gpt-4.1-mini`, which OpenAI shuts down on 2027-01-14. It stays on OpenAI and your `OPENAI_API_KEY`, and costs less ($0.10 / $0.50 per million tokens against $0.40 / $1.60). It is a reasoning model, so `temperature` is not sent and its reasoning tokens count against `max_tokens`. Outputs can differ from the old model's, and the cache key includes the model, so steps without `model=` re-run once. `web_search()`'s OpenAI default moved to the same model (#201). To keep the old model until it shuts down, pass `model="gpt-4.1-mini"`. (#207)
+> **Behaviour change.** `LLMStep`'s default model is now `gpt-6-luna` instead of `gpt-4.1-mini`, which OpenAI shuts down on 2027-01-14. It stays on OpenAI and your `OPENAI_API_KEY`, and costs less ($0.10 / $0.50 per million tokens against $0.40 / $1.60). It is a reasoning model, so `temperature` is not sent and its reasoning tokens count against `max_tokens`. Outputs can differ from the old model's, and the cache key includes the model, so steps without `model=` re-run once. `web_search()` already defaults to it on OpenAI (#201). To keep the old model until it shuts down, pass `model="gpt-4.1-mini"`. (#207)
 
 ### Added
 - **`web_search()` runs on Anthropic, OpenAI or Google.** The model name picks the provider, as `LLMStep` does, or pass `client=`. New `max_searches`, `max_tokens` and `provider_kwargs` parameters, and rate limits and 5xx errors are retried twice. (#201)

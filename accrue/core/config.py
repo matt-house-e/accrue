@@ -34,8 +34,9 @@ class EnrichmentConfig:
 
     Rate limits depend on the provider, model and account tier: check your
     provider's limits page. OpenAI's lowest paid tier allows 5,000 RPM and
-    2M TPM on gpt-6-luna (accrue's default), so max_workers=10-50 is safe;
-    raise it as your tier grows.
+    2M TPM on gpt-6-luna (accrue's default; see its model page,
+    https://developers.openai.com/api/docs/models/gpt-6-luna), so
+    max_workers=10-50 is safe; raise it as your tier grows.
     """
 
     # === LLM Configuration ===

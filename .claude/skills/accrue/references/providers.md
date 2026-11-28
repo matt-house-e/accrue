@@ -14,6 +14,7 @@ This table is the one home for exact per-model prices in this repo; everywhere e
 | `gpt-6.2-sol` | OpenAI | $2 / $10 | Complex inference | 2026-11-28 |
 | `gpt-4.1-mini` | OpenAI | $0.40 / $1.60 | Accrue's former default. Deprecated: shuts down 2027-01-14 | 2026-11-28 |
 | `gemini-3.5-flash-lite` | Google | $0.30 / $2.50 | Google Search grounding | 2026-11-28 |
+| `gemini-3.1-flash-lite` | Google | $0.25 / $1.50 | `web_search()`'s Google default. Deprecated: shuts down 2027-05-07 | 2026-11-28 |
 
 - Batch APIs (OpenAI, Anthropic) are 50% off both directions.
 - Claude Haiku 5.5 costs more for prompts over 100K tokens ($0.50 / $2.50).

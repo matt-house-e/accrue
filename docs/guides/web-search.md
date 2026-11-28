@@ -111,7 +111,7 @@ Use it when:
 
 ### Cost example
 
-An estimate for 1,000 companies, using prices checked on 2026-11-28 and assuming one search and about 10,000 tokens of search results per row:
+A rounded estimate for 1,000 companies, assuming one search and about 10,000 tokens of search results per row:
 
 | Pipeline | Search | Analysis | Total |
 |----------|--------|----------|-------|
