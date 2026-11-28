@@ -9,6 +9,7 @@ it on none. accrue withholds its own temperature wherever it would be rejected
 from __future__ import annotations
 
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -58,6 +59,34 @@ def assert_rows_match(run, tape, rows=ROWS[:1], fields=FIELDS) -> None:
     for row, response in zip(run.rows, tape.responses):
         answer = anthropic_answer(response)
         assert {name: row[name] for name in answer} == answer
+
+
+def assert_prefix_is_static(requests, rows) -> None:
+    """One cached system block, the same for every row, with no row data in it.
+
+    Checked on the text itself: the cassette match lets wording vary, and a
+    recording shows the cache working whatever is sent later (#107).
+    """
+    assert len(requests) == len(rows)
+    systems = [request.raw["system"] for request in requests]
+    for system in systems:
+        assert len(system) == 1, "$.system must be one block"
+        assert system[0]["cache_control"] == {"type": "ephemeral"}, "$.system[0].cache_control"
+    for i, (system, request) in enumerate(zip(systems, requests)):
+        assert "<row_data>" not in system[0]["text"], (
+            f"request {i}: $.system[0].text, the cached prefix, contains <row_data> (#107)"
+        )
+        for column, value in rows[i].items():
+            assert value not in system[0]["text"], (
+                f"request {i}: $.system[0].text, the cached prefix, contains "
+                f"the row's {column!r} (#107)"
+            )
+            assert value in request.raw["messages"][0]["content"], (
+                f"request {i}: $.messages[0].content does not contain the row's {column!r}"
+            )
+        assert system == systems[0], (
+            f"request {i}: $.system[0].text, the cached prefix, differs from request 0 (#107)"
+        )
 
 
 def assert_no_temperature(tape) -> None:
@@ -207,3 +236,57 @@ class TestOutput:
         with cassette("anthropic/truncated") as tape:
             run = run_step(facts("claude-haiku-5-5", max_tokens=8, provider_kwargs=NO_THINKING))
         assert_anthropic_usage(run, tape.responses)
+
+
+class TestPromptCaching:
+    def test_caching(self, cassette):
+        """Three rows share one cached prefix: #107 broke it, #108 hid the cost."""
+        header = (Path(__file__).parent / "fixtures" / "static_header.txt").read_text("utf-8")
+        with cassette("anthropic/caching") as tape:
+            run = run_step(
+                facts(
+                    "claude-haiku-5-5",
+                    system_prompt_header=header,
+                    provider_kwargs=NO_THINKING,
+                ),
+                ROWS,
+            )
+            assert_prefix_is_static(tape.requests, ROWS)
+
+        assert_rows_match(run, tape, ROWS)
+        first, *rest = [response["usage"] for response in tape.responses]
+        assert first["cache_creation_input_tokens"] > 0
+        assert first["cache_read_input_tokens"] == 0
+        for usage in rest:
+            assert usage["cache_creation_input_tokens"] == 0
+            assert usage["cache_read_input_tokens"] == first["cache_creation_input_tokens"]
+        assert_anthropic_usage(run, tape.responses)
+
+
+class TestPrompt:
+    def test_outside_knowledge(self, cassette):
+        """``outside_knowledge=False`` reaches the API, and changes only the prompt.
+
+        Checked against each other, not only the cassette: wording is loose there.
+        """
+        with cassette("anthropic/outside_knowledge") as tape:
+            runs = [
+                run_step(
+                    facts(
+                        "claude-haiku-5-5",
+                        outside_knowledge=allowed,
+                        provider_kwargs=NO_THINKING,
+                    )
+                )
+                for allowed in (True, False)
+            ]
+            allowed, restricted = [request.raw for request in tape.requests]
+            assert allowed["system"] != restricted["system"], (
+                "$.system[0].text is the same with outside_knowledge=False"
+            )
+            assert {**allowed, "system": None} == {**restricted, "system": None}
+        for run, response in zip(runs, tape.responses):
+            assert [str(e) for e in run.errors] == []
+            answer = anthropic_answer(response)
+            assert {name: run.rows[0][name] for name in answer} == answer
+            assert_anthropic_usage(run, [response])
