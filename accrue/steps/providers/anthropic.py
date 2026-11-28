@@ -29,8 +29,9 @@ class AnthropicClient:
     Requires: pip install 'accrue[anthropic]'
 
     Supports the ``web_search_20250305`` server tool for grounded responses.
-    When web search tools are active, structured outputs via
-    ``output_config.format`` are disabled (incompatible with citations).
+    Strict structured outputs (``output_config.format``) are sent with web
+    search too.  The API then returns no inline citations, so the sources are
+    taken from the search results instead.
 
     Size limits (bytes, decimal MB as Anthropic states them) — accrue checks
     these before sending, see :mod:`accrue.steps.providers.limits`.  Override
@@ -64,10 +65,6 @@ class AnthropicClient:
         self._http_client = http_client
         self._timeout = timeout
         self._client: Any = None
-        # Scope: per-client-instance (not per-process).  LLMStep constructs a
-        # fresh AnthropicClient on each Pipeline.run_async() call, so users see
-        # this warning once per pipeline run rather than once per process lifetime.
-        self._warned_grounding_schema: bool = False
         self._warned_temperature_dropped: bool = False
         # Models whose temperature the API rejected during this run (#190):
         # later requests to them omit it without another failed round trip.
@@ -206,18 +203,10 @@ class AnthropicClient:
             kwargs["tools"] = anthropic_tools
 
         # Structured outputs: Anthropic uses output_config.format (GA)
-        # json_schema → constrained decoding; json_object → no equivalent, skip
-        # IMPORTANT: output_config.format is incompatible with web search citations
-        if anthropic_tools and response_format and response_format.get("type") == "json_schema":
-            if not self._warned_grounding_schema:
-                logger.warning(
-                    "Anthropic grounding (web search tools) is incompatible with strict "
-                    "structured outputs; structured output schema will not be enforced for "
-                    "this request. Consider running a separate non-grounded LLMStep over "
-                    "the grounded context, or disable grounding for this step."
-                )
-                self._warned_grounding_schema = True
-        if not anthropic_tools and response_format and response_format.get("type") == "json_schema":
+        # json_schema → constrained decoding; json_object → no equivalent, skip.
+        # This works with the web search tool: the API accepts the pair and
+        # drops inline citations, so sources come from the search results.
+        if response_format and response_format.get("type") == "json_schema":
             inner = response_format.get("json_schema", {})
             schema = inner.get("schema", {})
             if schema:
@@ -317,8 +306,11 @@ class AnthropicClient:
                 retryable=False,
             )
 
-        # Extract citations from web_search_result_location blocks
-        citations = _extract_citations(response) if anthropic_tools else []
+        # Extract citations from web_search_result_location blocks.  With
+        # strict output there are none, so fall back to the search results.
+        citations: list[Citation] = []
+        if anthropic_tools:
+            citations = _extract_citations(response) or _extract_search_results(response)
 
         usage = None
         if response.usage:
@@ -835,6 +827,29 @@ def _extract_text(response: Any) -> str:
         if getattr(block, "type", None) == "text":
             parts.append(block.text)
     return "".join(parts)
+
+
+def _extract_search_results(response: Any) -> list[Citation]:
+    """Sources from ``web_search_tool_result`` blocks, deduplicated by URL.
+
+    Used when a response carries no inline citations, as with strict
+    structured outputs.  An errored search has an error object, not a list,
+    as its ``content`` and is skipped.
+    """
+    citations: list[Citation] = []
+    seen_urls: set[str] = set()
+    for block in response.content:
+        if getattr(block, "type", None) != "web_search_tool_result":
+            continue
+        results = getattr(block, "content", None)
+        if not isinstance(results, list):
+            continue
+        for result in results:
+            url = getattr(result, "url", "") or ""
+            if url and url not in seen_urls:
+                seen_urls.add(url)
+                citations.append(Citation(url=url, title=getattr(result, "title", "") or ""))
+    return citations
 
 
 def _extract_citations(response: Any) -> list[Citation]:
