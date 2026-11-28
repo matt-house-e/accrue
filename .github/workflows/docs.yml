@@ -11,12 +11,14 @@ on:
       - "docs/**"
       - "mkdocs.yml"
       - ".github/workflows/docs.yml"
+      - "pyproject.toml" # the docs extra's pins
   push:
     branches: [main]
     paths:
       - "docs/**"
       - "mkdocs.yml"
       - ".github/workflows/docs.yml"
+      - "pyproject.toml" # the docs extra's pins
   workflow_dispatch:
 
 permissions:
