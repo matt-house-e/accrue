@@ -17,4 +17,4 @@ jobs:
       - run: python probe/run.py
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-          CALL_LIMIT: "40"
+          CALL_LIMIT: "20"

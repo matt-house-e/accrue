@@ -1,69 +1,112 @@
 # ruff: noqa
-import asyncio, json
+import asyncio, base64, json, re
 from lib import *
 import lib
 
-M = "gemini-3.1-flash-lite"
-M2 = "gemini-3.5-flash-lite"
-QS["capital"] = (
-    {"country": "France"},
-    {"capital": "Capital city of this country"},
-    "What is the capital of {country}?",
+M, M2, M3 = "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"
+QS["prose"] = (
+    {"project": "google-genai Python SDK"},
+    {"summary": "Three sentences on the newest release of this project: version, date and changes"},
+    "Write three sentences on the newest release of the {project}: version, date and changes.",
 )
-QS["sum"] = (
-    {"a": 17, "b": 25},
-    {"total": {"prompt": "a plus b", "type": "Number"}},
-    "What is {a} plus {b}?",
-)
-F = {"includeServerSideToolInvocations": True}
-flag = lambda b: b.update(toolConfig=F)
+flag = lambda b: b.update(toolConfig={"includeServerSideToolInvocations": True})
 base = lib.summarise
 
 
 def summ(d):
     s = base(d)
+    s["tools"] = len(s["tools"])
     parts = ((d.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
-    for k in ("toolCall", "toolResponse"):
-        s[k] = [json.dumps(p[k])[:700] for p in parts if k in p]
-    s["sigs"] = [("thoughtSignature" in p) for p in parts]
+    out = []
+    for p in parts:
+        if "toolResponse" in p:
+            r = p["toolResponse"].get("response") or {}
+            out.append(
+                {
+                    k: (
+                        len(json.dumps(v)),
+                        sorted(set(re.findall(r"https?://[^/\"\ ]+", json.dumps(v))))[:6],
+                    )
+                    for k, v in r.items()
+                }
+            )
+    s["tr"] = out
+    s["order"] = [list(p)[0] for p in parts]
+    s.pop("parts")
+    s["txt"] = s["txt"][:110]
     return s
 
 
 lib.summarise = summ
 
 
+def pdf():
+    objs = [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+        "<</Length 44>>stream\nBT /F1 12 Tf 20 50 Td (Package: anthropic) Tj ET\nendstream",
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ]
+    out, offs = "%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += f"{i} 0 obj\n{o}\nendobj\n"
+    x = len(out)
+    out += f"xref\n0 6\n0000000000 65535 f \n" + "".join(f"{o:010d} 00000 n \n" for o in offs)
+    out += f"trailer<</Size 6/Root 1 0 R>>\nstartxref\n{x}\n%%EOF"
+    return base64.b64encode(out.encode()).decode()
+
+
 async def main():
-    jobs = []
-    schema = lambda b: b["generationConfig"].update(
-        responseJsonSchema={
-            "type": "object",
-            "properties": {"version": {"type": "string"}},
-            "required": ["version"],
-            "additionalProperties": False,
-        }
+    A, B, P = (
+        await capture("search", "pypi"),
+        await capture("step", "pypi"),
+        await capture("step", "prose"),
     )
-    for q in ("pypi2", "weather", "capital", "sum"):
-        A, B = await capture("search", q), await capture("step", q)
-        for m in (M, M2):
-            jobs += [("B+flag", m, q, mut(B, flag))] * (2 if q in ("capital", "sum") else 1)
-        jobs += [("A websearch+flag", M, q, mut(A, flag))]
-        if q == "pypi2":
-            jobs += [("NOTOOL step", m, q, mut(B, lambda b: b.pop("tools"))) for m in (M, M2)]
-            jobs += [("NOTOOL websearch", M, q, mut(A, lambda b: b.pop("tools")))]
-            for m in (M, M2):
-                jobs += [
-                    ("strict", m, q, mut(B, schema)),
-                    ("strict+flag", m, q, mut(B, lambda b: (schema(b), flag(b)))),
-                ]
-            for m in (
-                "gemini-2.5-flash",
-                "gemini-2.5-flash-lite",
-                "gemini-3.8-flash",
-                "gemini-3-flash-preview",
-                "gemini-4-neon",
-            ):
-                jobs += [("B step", m, q, B), ("B+flag", m, q, mut(B, flag))]
-            jobs += [("A+flag", m, q, mut(A, flag)) for m in (M2, "gemini-3.8-flash")]
+    PA = await capture("search", "prose")
+    jobs = [
+        ("B+flag", M, "pypi", mut(B, flag)),
+        ("A+flag", M, "pypi", mut(A, flag)),
+        ("A prose+flag", M, "prose", mut(PA, flag)),
+    ]
+    jobs += [
+        ("B+flag", m, "pypi", mut(B, flag))
+        for m in (
+            "gemini-3.1-pro-preview",
+            "gemini-3.6-flash",
+            "gemini-4-carbon",
+            "gemini-4-argon",
+            "gemini-4-hydrogen",
+        )
+    ]
+    for m in (M, M2, M3):
+        jobs += [("prose step+flag", m, "prose", mut(P, flag))] * 2
+    jobs += [("prose step, no flag", M, "prose", P)]
+
+    def retry(b):
+        flag(b)
+        b["contents"] += [
+            {"role": "model", "parts": [{"text": '{"versoin": '}]},
+            {
+                "role": "user",
+                "parts": [
+                    {
+                        "text": "Your response was invalid. Please return valid JSON matching the required schema."
+                    }
+                ],
+            },
+        ]
+
+    jobs += [("parse-retry turn+flag", m, "pypi", mut(B, retry)) for m in (M, M3)]
+
+    def withpdf(b):
+        flag(b)
+        b["contents"][0]["parts"].insert(
+            0, {"inlineData": {"mimeType": "application/pdf", "data": pdf()}}
+        )
+
+    jobs += [("pdf+flag", M, "pypi", mut(B, withpdf))]
     print("JOBS", len(jobs))
     await run(jobs, 1)
 
