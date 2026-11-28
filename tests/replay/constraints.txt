@@ -1,0 +1,7 @@
+# SDK versions the `replay` job installs on PRs and pushes, so a provider release
+# cannot turn a required check red. The weekly run ignores this file.
+anthropic==2.14.0
+google-genai==3.6.1
+openai==3.60.0
+httpx2==2.16.2
+pydantic==2.14.4

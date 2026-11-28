@@ -74,3 +74,29 @@ jobs:
             coverage.xml
             htmlcov/
           if-no-files-found: warn
+
+  # Recorded provider conversations, replayed with no network and no keys:
+  # tests/replay/README.md. Runs on every PR; keep it free of path filters.
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      ACCRUE_REPLAY_STRICT: "1"
+      # PRs and pushes use the pinned SDKs. The weekly run takes the newest
+      # ones, so a release that changes the wire format fails there instead.
+      CONSTRAINTS: ${{ github.event_name != 'schedule' && 'tests/replay/constraints.txt' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies with every provider SDK
+        run: pip install -e ".[all]" ${CONSTRAINTS:+-c "$CONSTRAINTS"}
+
+      - name: Replay
+        run: pytest tests/replay
