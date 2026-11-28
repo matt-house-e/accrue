@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The generated prompt no longer tells the model to "always attempt to determine a value" from its general knowledge. It now says to work from what is given first, use only what it reliably knows beyond that, not to infer from what is typical, and that a missing value is better than a guess. Expect more empty cells where the data has no answer. Cached rows are not reused; see the first line. (#228)
 
 ### Fixed
+- `result.cost` includes batch answers that were billed but unusable and re-sent in realtime. (#242)
+- `provider_kwargs` that OpenAI batch and realtime spell differently (effort, verbosity, output format, token limits) work in either spelling on both, and `text` keeps accrue's output format. On Anthropic, `top_p` and other body fields work in realtime as they do in batch. A batch row's realtime fallback used to fail with a `TypeError`. (#243)
 - Switching `structured_outputs` re-runs a step that uses the generated prompt. The cache used to return the old answer. (#236)
 - Grounded OpenAI steps no longer fail when a reasoning item has no content (or annotations are null), and an unrelated `TypeError` from a client is no longer reported as a client without `tools` support. (#247)
 

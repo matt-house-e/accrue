@@ -214,7 +214,7 @@ For batch API support, also implement the `BatchCapableLLMClient` protocol, whic
 
 ## provider_kwargs
 
-The `provider_kwargs` parameter is an escape hatch for provider-specific features not yet exposed as first-class parameters. The dict is merged into the API call: its top-level keys replace accrue's, except Anthropic's `output_config`, which is merged key by key so accrue's structured-output `format` is kept.
+The `provider_kwargs` parameter is an escape hatch for provider-specific features not yet exposed as first-class parameters. The dict is merged into the API call: its top-level keys replace accrue's, except Anthropic's `output_config` and the OpenAI Responses API's `text`, which are merged key by key so accrue's structured-output `format` is kept.
 
 ```python
 # Anthropic extended thinking
@@ -234,7 +234,7 @@ LLMStep("cheap_tagging",
 # OpenAI reduced effort
 LLMStep("quick_check",
     fields={"is_valid": "Is this a valid company?"},
-    provider_kwargs={"effort": "low"},
+    provider_kwargs={"reasoning": {"effort": "low"}},
 )
 
 # OpenAI disable storage
@@ -244,7 +244,7 @@ LLMStep("sensitive",
 )
 ```
 
-`provider_kwargs` works for both realtime and batch execution. They are part of the cache key, so changing them re-runs the step.
+`provider_kwargs` works for both realtime and batch execution. On native OpenAI, settings that Chat Completions (batch) and Responses (realtime) spell differently work in either spelling ([details](batch-api.md#constraints-and-gotchas)). They are part of the cache key, so changing them re-runs the step.
 
 ## Gotchas
 

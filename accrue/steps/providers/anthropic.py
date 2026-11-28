@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import inspect
 import logging
 import os
 import re
@@ -255,6 +256,19 @@ class AnthropicClient:
             extra_body = dict(kwargs.pop("extra_body", None) or {})
             extra_body.setdefault("temperature", kwargs.pop("temperature"))
             kwargs["extra_body"] = extra_body
+        # Batch sends every field in the body, so one the SDK's create() does not name
+        # (``top_p`` since anthropic 1.0) works there.  Send it in the body here too,
+        # or the batch row's realtime fallback is a TypeError.
+        for name in _unnamed_params(client.messages.create, provider_kwargs):
+            extra_body = dict(kwargs.pop("extra_body", None) or {})
+            value = kwargs.pop(name)
+            if name in extra_body and extra_body[name] != value:
+                raise LLMAPIError(
+                    f"provider_kwargs sets '{name}' to different values at the top level "
+                    f"and in 'extra_body'. Keep one.",
+                    retryable=False,
+                )
+            kwargs["extra_body"] = {**extra_body, name: value}
         # Warn only when no temperature reaches the API at all (issue #109).
         if "temperature" not in (kwargs.get("extra_body") or {}):
             self._warn_temperature_dropped(model, temperature)
@@ -704,6 +718,23 @@ def _api_version_accepts_temperature(api_version: str | None) -> bool:
 def _is_temperature_rejection(exc: Exception) -> bool:
     """True when a 400 says the explicit ``temperature`` was not accepted."""
     return getattr(exc, "status_code", None) in (None, 400) and "temperature" in str(exc).lower()
+
+
+def _unnamed_params(create: Any, provider_kwargs: dict[str, Any] | None) -> list[str]:
+    """The *provider_kwargs* keys that *create* does not accept as arguments.
+
+    ``temperature`` is left out: ``complete()`` places it itself.
+    """
+    if not provider_kwargs:
+        return []
+    try:
+        params = inspect.signature(create).parameters.values()
+    except (TypeError, ValueError):
+        return []
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params):
+        return []
+    names = {p.name for p in params}
+    return [k for k in provider_kwargs if k not in names and k != "temperature"]
 
 
 def _merge_provider_kwargs(params: dict[str, Any], provider_kwargs: dict[str, Any] | None) -> None:
