@@ -1,0 +1,19 @@
+name: probe-gemini
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.head_ref == 'probe/gemini-search'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -e ".[google,dev]"
+      - name: Probe
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        run: python probe/probe_gemini.py
