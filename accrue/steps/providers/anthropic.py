@@ -359,7 +359,7 @@ class AnthropicClient:
 
         if stop_reason == "pause_turn":
             # Still paused after every continuation accrue was allowed to send.
-            if response_format and not _is_json(content):
+            if response_format and not is_json(content):
                 raise LLMAPIError(
                     f"Anthropic search turn for model '{model}' was still paused after "
                     f"{len(responses) - 1} continuations, with no JSON answer yet. Lower "
