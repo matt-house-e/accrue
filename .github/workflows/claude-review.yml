@@ -39,7 +39,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-      id-token: write # the action exchanges an OIDC token for its GitHub App token
     steps:
       - uses: actions/checkout@v6
         with:
@@ -52,6 +51,10 @@ jobs:
         continue-on-error: true
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # The workflow's own token, not the Claude App: no id-token needed, and
+          # the App's token exchange refuses to run when this file differs from
+          # main (so it could never review a PR that changes this workflow).
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
