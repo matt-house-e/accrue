@@ -95,8 +95,9 @@ Types: `feat`, `fix`, `docs`, `refactor`, `test`
   `@claude review` on the PR: that path is `claude.yml`, which fires on
   `issue_comment` in base-repo context and so has repository secrets even for fork
   PRs (a `pull_request`-triggered job would not). Read the result, then merge.
-- Green CI is not a review. `main` requires `test (3.10-3.13)`, which proves the
-  tests pass — not that the diff does what it says.
+- Green CI is not a review. `main` requires `test (3.10-3.13)` and
+  `test-windows (3.10-3.13)`, which prove the tests pass — not that the diff does
+  what it says.
 - Never merge with `--admin`. If branch protection blocks a merge, fix the cause.
 
 ## GitHub Issues

@@ -1,9 +1,7 @@
-"""Repo-metadata invariants that used to be checked by a monthly LLM sweep.
+"""Repo-metadata invariants: version coherence and CHANGELOG presence.
 
-The scheduled maintenance workflow ran "version coherence" and "CHANGELOG
-presence" ten times over ten weeks against files that had not changed in
-months, and never produced a finding. Both are cheap, exact assertions —
-they belong here, where they run on every commit and cannot be misreported.
+These are cheap, exact assertions, so they run on every commit rather than
+in the scheduled maintenance sweep.
 
 The version is read with a regex rather than ``tomllib`` because ``tomllib``
 is 3.11+ and this suite runs on 3.10. The regex matches the same static

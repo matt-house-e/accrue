@@ -7,6 +7,8 @@ Usage:
     python examples/quickstart.py
 """
 
+import pandas as pd
+
 from accrue import LLMStep, Pipeline
 
 companies = [
@@ -84,7 +86,8 @@ pipeline = Pipeline(
 if __name__ == "__main__":
     result = pipeline.run(companies)
 
-    print(result.data.to_string(index=False))
+    # list input gives list output; wrap it in a DataFrame to print a table.
+    print(pd.DataFrame(result.data).to_string(index=False))
     print(f"\nAccounts enriched: {len(result.data)}")
     print(f"Success rate:      {result.success_rate:.0%}")
     print(f"Total tokens:      {result.cost.total_tokens:,}")

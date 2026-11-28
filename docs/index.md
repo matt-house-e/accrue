@@ -38,7 +38,7 @@ print(result.cost)  # Token usage breakdown
 
 - **Multi-step pipelines** -- Chain LLM steps, function steps, and conditional logic into DAGs
 - **Provider-agnostic** -- OpenAI, Anthropic, and Google via a clean `LLMClient` protocol
-- **7-key field specs** -- Prompt, type, format, enum, examples, bad_examples, and default per output field
+- **Field specs** -- Prompt, type, format, enum, examples, bad_examples, and default per output field
 - **Structured output** -- Pydantic validation with automatic retries on parse failure
 - **Caching** -- SQLite-backed input-hash cache so re-runs skip completed work
 - **Batch API** -- `LLMStep(batch=True)` for high-volume jobs at 50% cost via OpenAI and Anthropic batch endpoints

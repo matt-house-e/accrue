@@ -239,4 +239,4 @@ LLMStep(
 )
 ```
 
-Requires the matching extra: `pip install accrue[anthropic]` for Claude, `pip install accrue[google]` for Gemini. Pass `client=AnthropicClient(...)` or `client=GoogleClient(...)` explicitly only when you need to customize the underlying SDK.
+Requires the matching extra: `pip install "accrue[anthropic]"` for Claude, `pip install "accrue[google]"` for Gemini. Pass `client=AnthropicClient(...)` or `client=GoogleClient(...)` explicitly only when you need to customize the underlying SDK.

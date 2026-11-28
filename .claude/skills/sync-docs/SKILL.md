@@ -21,7 +21,7 @@ Audit the accrue repo for drift between `accrue/` (the source) and `docs/` + `RE
      tables. These duplicate `pyproject.toml`, pytest and the issue tracker, and belong
      in none of them; flag any for deletion.
 
-5. **Examples drift.** Files under `examples/` should still run against current accrue. Don't run them, but read the imports — flag any that reference symbols that no longer exist.
+5. **Examples drift.** `tests/test_examples.py` runs every `examples/*.py` against a fake LLM client (no network, no keys), so run `pytest tests/test_examples.py -q` and flag any failure. It cannot check the notebooks or whether an example still shows the right feature: read those.
 
 6. **`docs/guides/` cross-refs.** Anchor links between guides should resolve. Flag broken ones.
 

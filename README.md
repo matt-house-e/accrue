@@ -63,8 +63,8 @@ export OPENAI_API_KEY=sk-...
 That's it. OpenAI is the default provider (zero config, [structured outputs](https://platform.openai.com/docs/guides/structured-outputs) auto-enabled). Anthropic and Google are optional:
 
 ```bash
-pip install accrue[anthropic]  # Claude
-pip install accrue[google]     # Gemini
+pip install "accrue[anthropic]"  # Claude
+pip install "accrue[google]"     # Gemini
 ```
 
 ## Claude Code Skill
@@ -135,7 +135,7 @@ result = pipeline.run(companies_df, run_log=True)  # writes .accrue/runs/<run_id
 ```
 
 ```bash
-pip install 'accrue[ui]'   # the dashboard, alongside the engine
+pip install "accrue[ui]"   # the dashboard, alongside the engine
 accrue watch               # opens the latest run in your browser
 ```
 
@@ -147,7 +147,7 @@ accrue watch               # opens the latest run in your browser
 
 - **Provider-agnostic** -- OpenAI, Anthropic (with automatic prompt caching), and Google ship as adapters. Any OpenAI-compatible API works via `base_url`. Custom providers implement one async method. [Providers guide](docs/guides/providers.md)
 
-- **7-key field specs** -- Control LLM output with `prompt`, `type`, `format`, `enum`, `examples`, `bad_examples`, and `default`. Drives structured outputs and Pydantic validation automatically. [Field specs guide](docs/guides/field-specifications.md)
+- **Field specs** -- Control LLM output with `prompt`, `type`, `format`, `enum`, `examples`, `bad_examples`, and `default`. Drives structured outputs and Pydantic validation automatically. [Field specs guide](docs/guides/field-specifications.md)
 
 - **Caching and checkpointing** -- SQLite input-hash cache auto-invalidates on prompt changes. Checkpointing saves after each step for crash recovery. [Caching guide](docs/guides/caching.md)
 
