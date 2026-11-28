@@ -1,5 +1,5 @@
-===== system =====
-CUSTOM PROMPT
+===== every key, prior results: system =====
+CUSTOM
 
 <field_specifications>
 <field name="a">
@@ -15,9 +15,14 @@ CUSTOM PROMPT
   <enum>x, y</enum>
   <default>null</default>
 </field>
+<field name="c">
+  <prompt>p</prompt>
+  <enum>x, y, unknown</enum>
+  <default>unknown</default>
+</field>
 </field_specifications>
 
-===== user =====
+===== every key, prior results: user =====
 <row_data>
 {"x": 1}
 </row_data>
@@ -29,4 +34,37 @@ CUSTOM PROMPT
 Analyze the provided data and return the requested fields as JSON.
 
 # Reminder
-Return ONLY the JSON object with keys: a, b. No additional text.
+Return ONLY the JSON object with keys: a, b, c. No additional text.
+
+===== list fields, no prior results: system =====
+CUSTOM
+
+<field_specifications>
+</field_specifications>
+
+===== list fields, no prior results: user =====
+<row_data>
+{"x": 1}
+</row_data>
+
+Analyze the provided data and return the requested fields as JSON.
+
+# Reminder
+Return ONLY the JSON object with keys: f, g. No additional text.
+
+===== empty custom prompt: system =====
+<field_specifications>
+<field name="f">
+  <prompt>p</prompt>
+</field>
+</field_specifications>
+
+===== empty custom prompt: user =====
+<row_data>
+{"x": 1}
+</row_data>
+
+Analyze the provided data and return the requested fields as JSON.
+
+# Reminder
+Return ONLY the JSON object with keys: f. No additional text.

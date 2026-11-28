@@ -25,6 +25,7 @@ EVERY_KEY = {
         default=0,
     ),
     "b": FieldSpec(prompt="p", enum=["x", "y"], default=None),
+    "c": FieldSpec(prompt="p", enum=["x", "y"], default="unknown"),
 }
 DEFAULT_ONLY = {"f": FieldSpec(prompt="p", default="none")}
 
@@ -48,11 +49,19 @@ def _generated_text() -> str:
 
 
 def _shared_text() -> str:
-    """Everything that also reaches a step with a custom ``system_prompt``."""
-    prompt = build_prompt(
-        EVERY_KEY, {"x": 1}, prior_results={"y": 2}, custom_system_prompt="CUSTOM PROMPT"
-    )
-    return f"===== system =====\n{prompt.system}\n\n===== user =====\n{prompt.user}\n"
+    """What ``build_prompt`` also sends for a custom ``system_prompt``."""
+    cases = {
+        "every key, prior results": (EVERY_KEY, {"prior_results": {"y": 2}}),
+        "list fields, no prior results": ({}, {"prior_results": {}, "field_names": ["f", "g"]}),
+        # An empty string is a custom prompt: no generated text may appear here.
+        "empty custom prompt": (PLAIN, {"custom_system_prompt": ""}),
+    }
+    parts = []
+    for name, (specs, kwargs) in cases.items():
+        prompt = build_prompt(specs, {"x": 1}, **{"custom_system_prompt": "CUSTOM", **kwargs})
+        parts.append(f"===== {name}: system =====\n{prompt.system.strip()}")
+        parts.append(f"===== {name}: user =====\n{prompt.user}")
+    return "\n\n".join(parts) + "\n"
 
 
 GENERATED_CHANGED = """\
@@ -69,10 +78,14 @@ Either way, then update the pinned text in the same commit:
 """
 
 SHARED_CHANGED = """\
-Text that also reaches steps with a custom system_prompt has changed. Their cache key has
-no prompt version, so bumping PROMPT_VERSION does not re-run them. If the change could
-alter an answer, give those steps something in the key too (see
-_compute_step_cache_key in accrue/core/cache.py) and say so in the CHANGELOG. Then:
+Text that reaches every LLMStep, with or without a custom system_prompt, has changed. If
+the change could alter an answer, do both:
+
+  - bump PROMPT_VERSION, which re-runs steps using the generated prompt;
+  - give custom-system_prompt steps something in the key too, as theirs has no version
+    (see _compute_step_cache_key in accrue/core/cache.py).
+
+Say so in the CHANGELOG under "Behaviour changes". Either way, then update the pinned text:
   python -m tests.test_prompt_version --update
 """
 

@@ -1329,6 +1329,17 @@ class TestGeneratedPromptInCacheKey:
             "527178af090b130170d660c0ecc1000d29ef6457a000757a39fbae6c9cc59e97"
         )
 
+    def test_other_inputs_to_the_generated_prompt_are_in_the_key(self):
+        from accrue.core.cache import _compute_step_cache_key
+
+        assert self._key(structured_outputs=False) != self._key(structured_outputs=True)
+
+        def list_key(fields, **kw):
+            step = LLMStep("s", fields=fields, api_key="k", **kw)
+            return _compute_step_cache_key(step, {"a": 1}, {}, {})
+
+        assert list_key(["f"]) != list_key(["g"])
+
     @pytest.mark.parametrize("header", ["", "Context"])
     def test_switch_cannot_collide_with_a_header(self, header):
         off = self._key(system_prompt_header=header, outside_knowledge=False)

@@ -478,7 +478,13 @@ class LLMStep:
         # `is not None`, as in build_prompt(): an empty string is a custom prompt.
         if self._custom_system_prompt is not None:
             return None
-        return {"version": PROMPT_VERSION, "outside_knowledge": bool(self.outside_knowledge)}
+        return {
+            "version": PROMPT_VERSION,
+            "outside_knowledge": bool(self.outside_knowledge),
+            # Both change the output rules and are not elsewhere in the key.
+            "structured_outputs": self._use_structured_outputs,
+            "list_fields": None if self._field_specs else list(self.fields),
+        }
 
     def _build_prompt(self, ctx: StepContext) -> PromptParts:
         """Build the system/user prompt halves using the dynamic prompt builder.

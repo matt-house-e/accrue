@@ -198,4 +198,4 @@ for the full `Step`, `StepContext`, and `StepResult` definitions.
 - FunctionStep only accepts `fields` as `list[str]`. Dict field specs (with prompts, types, etc.) are an LLMStep feature.
 - The returned dict is filtered to declared `fields`. If your function returns `{"a": 1, "b": 2}` but `fields=["a"]`, only `a` appears in the output.
 - Sync functions run in a thread pool executor. They are safe to use but cannot access asyncio primitives. If your function is I/O-heavy, prefer an async implementation for better concurrency.
-- `cache_version` only affects FunctionStep. LLMStep cache keys are derived from the model, temperature, field specs, prompts and other step settings, so they auto-invalidate when those change.
+- `cache_version` only affects FunctionStep. LLMStep cache keys are derived from the model, temperature, field specs, prompts and [other settings](caching.md#what-is-in-the-cache-key), so they auto-invalidate when those change.

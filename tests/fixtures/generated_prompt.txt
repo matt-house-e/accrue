@@ -65,7 +65,7 @@ Each field below is described using these keys:
 
 # Output Rules
 - Return ONLY a single valid JSON object. No prose, no code fences, no explanations.
-- Top-level keys MUST be exactly: a, b
+- Top-level keys MUST be exactly: a, b, c
 - Keep outputs concise and information-dense.
 - For enum fields, the value MUST match one of the listed options exactly. Do not paraphrase or combine options.
 - For fields with a format, follow the specified pattern precisely.

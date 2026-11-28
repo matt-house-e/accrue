@@ -35,9 +35,10 @@ from .schema_builder import allowed_enum, is_nullable
 
 #: Version of the generated instructions (Role, Context, Field Specification Keys and
 #: Output Rules). It is part of the cache key of steps that use them, so bumping it
-#: re-runs every such step once. Bump it when a wording change could change an answer;
-#: ``tests/test_prompt_version.py`` pins the text and says what to do. Steps with a custom
-#: ``system_prompt`` do not have it in their key: none of these sections reach them.
+#: re-runs every such step once. Bump it when a wording change could change an answer,
+#: here or in the shared sections below; ``tests/test_prompt_version.py`` pins both.
+#: Steps with a custom ``system_prompt`` do not have it in their key: only the shared
+#: sections reach them.
 PROMPT_VERSION = 1
 
 #: Task instruction closing the user message, before the final reminder.

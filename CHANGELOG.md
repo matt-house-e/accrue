@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Behaviour changes
-- `LLMStep`s that use the generated prompt (no custom `system_prompt`) re-run once after upgrading, at cost: the prompt's version is now in the cache key, so old-prompt and new-prompt answers no longer mix in the cache. Steps with a custom `system_prompt` and FunctionSteps keep their keys. Checkpoints are not covered: finish or discard one before upgrading. (#236)
+- `LLMStep`s using the generated prompt (no custom `system_prompt`) re-run once after upgrading, at cost, so the cache never mixes answers to the old and new prompts. Other steps re-run only if an upstream answer changed. Checkpoints are not covered: finish or discard one before upgrading. (#236)
 - OpenAI and Gemini requests over 50 MB, counted base64-encoded, fail their row before sending. Set the client's `max_request_bytes` to change it. (#179)
 - A Gemini JSON response cut off at `max_tokens` fails the row with an error saying so, instead of being retried. (#179)
 - The generated prompt no longer tells the model to "always attempt to determine a value" from its general knowledge. It now says to work from what is given first, use only what it reliably knows beyond that, not to infer from what is typical, and that a missing value is better than a guess. Expect more empty cells where the data has no answer. Cached rows are not reused; see the first line. (#228)
