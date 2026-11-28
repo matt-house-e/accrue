@@ -306,14 +306,14 @@ class LLMStep:
             if _AnthropicClient is None:
                 raise ImportError(
                     f"Model '{self.model}' requires the Anthropic provider. "
-                    "Install with: pip install accrue[anthropic]"
+                    "Install with: pip install 'accrue[anthropic]'"
                 )
             self._client = _AnthropicClient(api_key=self.api_key)
         elif self.base_url is None and self.model.startswith("gemini-"):
             if _GoogleClient is None:
                 raise ImportError(
                     f"Model '{self.model}' requires the Google provider. "
-                    "Install with: pip install accrue[google]"
+                    "Install with: pip install 'accrue[google]'"
                 )
             self._client = _GoogleClient(api_key=self.api_key)
         else:

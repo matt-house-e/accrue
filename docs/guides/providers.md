@@ -36,7 +36,7 @@ pipeline = Pipeline([
 
 The provider is auto-detected from the `claude-` model prefix. No explicit `client=` import needed.
 
-**Install:** `pip install accrue[anthropic]`
+**Install:** `pip install "accrue[anthropic]"`
 
 **Auth:** Set `ANTHROPIC_API_KEY` (or pass `api_key=` to `LLMStep`).
 
@@ -107,7 +107,7 @@ pipeline = Pipeline([
 
 The provider is auto-detected from the `gemini-` model prefix. No explicit `client=` import needed.
 
-**Install:** `pip install accrue[google]`
+**Install:** `pip install "accrue[google]"`
 
 **Auth:** Set `GOOGLE_API_KEY` (or pass `api_key=` to `LLMStep`).
 

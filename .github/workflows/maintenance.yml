@@ -2,29 +2,17 @@ name: Repo maintenance (scheduled)
 
 # Runs monthly, plus on-demand via the Actions tab.
 #
-# Design notes, because the previous version got these wrong:
+# Design notes:
 #
-#  - It posts ONLY when it finds something. The old prompt said "if
-#    everything is clean, still post the issue" — that instruction alone
-#    produced ten near-identical issues and made this workflow the single
-#    largest contributor to the open-issue queue.
-#  - It edits ONE rolling issue instead of opening a new one each run, so
-#    findings persist across runs instead of being re-derived (and sometimes
-#    lost — a real CHANGELOG defect was reported three runs running, then
-#    reported as a clean PASS on the fourth).
-#  - Version coherence, "does CHANGELOG.md exist", and examples-import sanity
-#    are gone. They ran ten times against files that had not changed in months
-#    and never once produced a finding. The first two are now pytest
-#    assertions in tests/test_repo_metadata.py, which run on every commit and
-#    cannot hallucinate; the third is covered by the test suite.
-#  - Doc drift sweeps EVERY exported symbol. Sampling three at random covered
-#    half the public API in ten weeks and hid two undocumented exports the
-#    whole time.
-#  - The tool list includes `gh run` and `gh pr`. Without them the agent could
-#    not see that CI was red or that PRs were stuck — exactly what it missed
-#    for six weeks.
-#  - Sonnet, not Opus. Nothing here is beyond grep and `gh issue list`, and the
-#    Opus runs produced at least one confidently-wrong claim anyway.
+#  - It posts ONLY when it finds something, and edits ONE rolling issue
+#    rather than opening a new one each run, so findings persist across runs.
+#  - Version coherence and CHANGELOG presence are pytest assertions in
+#    tests/test_repo_metadata.py; examples are smoke-tested in
+#    tests/test_examples.py. Both run on every commit.
+#  - Doc drift sweeps every exported symbol, not a sample.
+#  - The tool list includes `gh run` and `gh pr` so the agent can see red CI
+#    and stuck PRs.
+#  - Sonnet, not Opus: nothing here is beyond grep and `gh issue list`.
 
 on:
   schedule:
@@ -45,8 +33,7 @@ jobs:
           fetch-depth: 0
 
       - uses: anthropics/claude-code-action@v1
-        # A benign turn-cap overrun used to paint this workflow red *after* it
-        # had already done its job, which trains everyone to ignore the red.
+        # A turn-cap overrun after the work is done should not mark the run red.
         continue-on-error: true
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}

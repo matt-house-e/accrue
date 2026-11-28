@@ -6,9 +6,9 @@ Accrue requires **Python 3.10+**.
 
 ```bash
 pip install accrue                # Base install (includes OpenAI support)
-pip install accrue[anthropic]     # Add Anthropic (Claude) support
-pip install accrue[google]        # Add Google (Gemini) support
-pip install 'accrue[ui]'          # Add Accrue Watch, the run dashboard (`accrue watch`)
+pip install "accrue[anthropic]"   # Add Anthropic (Claude) support
+pip install "accrue[google]"      # Add Google (Gemini) support
+pip install "accrue[ui]"          # Add Accrue Watch, the run dashboard (`accrue watch`)
 ```
 
 ## API Keys
@@ -27,5 +27,5 @@ Accrue also reads from `.env` files automatically via `python-dotenv`.
 
 ```bash
 python -c "import accrue; print(accrue.__version__)"
-# 1.0.0
+# prints the installed version, e.g. 1.2.3
 ```

@@ -25,7 +25,7 @@ The skill reads your input data, checks columns and row count, and asks about yo
 
 ### Phase 2: Design Fields
 
-The most important phase. The skill proposes fields using Accrue's [7-key field spec](../guides/field-specifications.md) system and iterates with you:
+The most important phase. The skill proposes fields using Accrue's [field specs](../guides/field-specifications.md) (prompt, type, format, enum, examples...) and iterates with you:
 
 ```
 Proposed fields for account qualification:

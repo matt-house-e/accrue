@@ -898,7 +898,7 @@ AnthropicClient(
 )
 ```
 
-Adapter for Anthropic Claude models. Requires `pip install accrue[anthropic]`. Falls back to `ANTHROPIC_API_KEY` env var. Supports `web_search_20250305` server tool for grounding. Automatic prompt caching via `cache_control` on system messages. The only adapter that sends `LLMStep(attachments=...)` document blocks.
+Adapter for Anthropic Claude models. Requires `pip install "accrue[anthropic]"`. Falls back to `ANTHROPIC_API_KEY` env var. Supports `web_search_20250305` server tool for grounding. Automatic prompt caching via `cache_control` on system messages. The only adapter that sends `LLMStep(attachments=...)` document blocks.
 
 `timeout` (seconds) is forwarded to `AsyncAnthropic`. Set it when `max_tokens` exceeds roughly 21,000 -- the SDK refuses a non-streaming request of that estimated duration unless a non-default timeout was configured.
 
@@ -912,7 +912,7 @@ from accrue.providers import GoogleClient
 GoogleClient(api_key: str | None = None)
 ```
 
-Adapter for Google Gemini models. Requires `pip install accrue[google]`. Falls back to `GOOGLE_API_KEY` env var. Supports the `google_search` grounding tool. Structured outputs disabled when grounding is active (Gemini 2.x limitation).
+Adapter for Google Gemini models. Requires `pip install "accrue[google]"`. Falls back to `GOOGLE_API_KEY` env var. Supports the `google_search` grounding tool. Structured outputs disabled when grounding is active (Gemini 2.x limitation).
 
 Does not implement `BatchCapableLLMClient`.
 

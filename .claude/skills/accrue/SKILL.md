@@ -298,7 +298,7 @@ Accept amendments. If the user says it looks good, proceed to Phase 6.
    - `data = pd.read_csv("input.csv")` then `result = pipeline.run(data, config=config)` — `run()` accepts `DataFrame` or `list[dict]`, NOT file paths
    - Output to CSV
    - Print summary (row count, success rate, cost)
-2. **Install Accrue if needed.** Before running, ensure accrue is installed in the active venv. For non-OpenAI providers, install the extra: `uv pip install -e ".[anthropic]"` or `pip install accrue[anthropic]`. Check that the correct Python (3.10+) and venv are used.
+2. **Install Accrue if needed.** Before running, ensure accrue is installed in the active venv. For non-OpenAI providers, install the extra: `uv pip install -e ".[anthropic]"` or `pip install "accrue[anthropic]"`. Check that the correct Python (3.10+) and venv are used.
 3. **Use `.env` for API keys.** Accrue auto-loads dotenv. Remind user to set their key.
 4. **Present the CLI command:**
    ```

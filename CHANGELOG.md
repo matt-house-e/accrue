@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An existing value wins unless it is `None`, NaN, `pd.NA`, `NaT` or `""`.
   - Every produced field is written to every row. Where a row's result lacks a field, the row gets `None`, as the DataFrame column always did. With `overwrite_fields=True` this replaces the row's existing value, whereas list input used to keep it. It only happens when a step leaves out a field it declares.
   - The DataFrame merge no longer raises when an existing object cell holds a numpy array. That cell is kept.
+- **`examples/quickstart.py` no longer crashes** printing its results: list input returns a list, so it now wraps them in a DataFrame first.
 
 ### Changed
 - **Development status is now `4 - Beta`** in the package classifiers, from `5 - Production/Stable`.

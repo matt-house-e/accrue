@@ -117,7 +117,7 @@ pipeline = Pipeline([
 ])
 ```
 
-The Anthropic provider is auto-detected from the `claude-` model prefix. Requires `pip install accrue[anthropic]`.
+The Anthropic provider is auto-detected from the `claude-` model prefix. Requires `pip install "accrue[anthropic]"`.
 
 The Anthropic adapter uses the Message Batches API. System messages automatically get `cache_control` annotations for prompt caching savings.
 

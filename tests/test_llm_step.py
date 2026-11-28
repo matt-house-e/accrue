@@ -241,13 +241,13 @@ class TestProviderAutoDetect:
             model="claude-haiku-4-5-20251001",
             api_key="k",
         )
-        with pytest.raises(ImportError, match="pip install accrue\\[anthropic\\]"):
+        with pytest.raises(ImportError, match="pip install 'accrue\\[anthropic\\]'"):
             step._resolve_client()
 
     def test_gemini_prefix_without_extra_raises_clear_error(self, monkeypatch):
         monkeypatch.setattr("accrue.steps.llm._GoogleClient", None)
         step = LLMStep(name="s", fields=["f"], model="gemini-1.5-pro", api_key="k")
-        with pytest.raises(ImportError, match="pip install accrue\\[google\\]"):
+        with pytest.raises(ImportError, match="pip install 'accrue\\[google\\]'"):
             step._resolve_client()
 
 

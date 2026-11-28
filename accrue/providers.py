@@ -2,8 +2,8 @@
 
 Usage:
     from accrue.providers import OpenAIClient
-    from accrue.providers import AnthropicClient  # requires: pip install accrue[anthropic]
-    from accrue.providers import GoogleClient      # requires: pip install accrue[google]
+    from accrue.providers import AnthropicClient  # requires: pip install 'accrue[anthropic]'
+    from accrue.providers import GoogleClient      # requires: pip install 'accrue[google]'
 """
 
 # Optional providers — import errors deferred to instantiation
