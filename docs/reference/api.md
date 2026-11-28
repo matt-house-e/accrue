@@ -350,7 +350,7 @@ LLMStep(
 | `skip_if` | Predicate `(row, prior_results) -> bool`. Step is skipped for rows where it returns `True`. Mutually exclusive with `run_if`. |
 | `batch` | Use provider Batch API for this step. Requires `BatchCapableLLMClient`. Mutually exclusive with `grounding`. |
 | `provider_kwargs` | Extra kwargs merged into the provider API call. Escape hatch for provider-specific features (e.g. `{"output_config": {"effort": "low"}}` for Claude 5.x). Part of the cache key, so changing it re-runs the step. |
-| `attachments` | Name of a row column holding per-row documents (a `Document`, a file path, raw bytes, or a list of them). Rendered as provider document blocks ahead of the user text and excluded from `<row_data>`. Anthropic only. Cache key hashes document bytes, not paths. See the [attachments guide](../guides/attachments.md). |
+| `attachments` | Name of a row column holding per-row documents (a `Document`, a file path, raw bytes, or a list of them). Rendered as provider document blocks ahead of the user text and excluded from `<row_data>`. Anthropic, OpenAI and Gemini; not through `base_url`. Cache key hashes document bytes, not paths. See the [attachments guide](../guides/attachments.md). |
 | `run_on_upstream_error` | Run this step on a row even when a `depends_on` step ended `"error"` or `"skipped"` there. Default `False`: such rows are skipped, the fields are `None` and the status is `"skipped"`. See [error handling](../guides/error-handling.md#dependents-of-a-failed-cell-are-skipped). |
 | `outside_knowledge` | Whether the model may fill a value from what it knows when the row does not contain it. Default `True`. Set `False` for extraction: the step then answers only from the row, prior results, attached documents and search results. Changes the generated prompt and the cache key. Ignored when `system_prompt` is set. See [the prompt accrue sends](../guides/prompts.md#restrict-where-answers-come-from-outside_knowledge). |
 
@@ -1040,6 +1040,8 @@ OpenAIClient(
 
 Default adapter. Native OpenAI (no `base_url`) uses the Responses API with web search, structured outputs, and inline citations. Third-party providers with a `base_url` (Ollama, Groq, DeepSeek, Together, Fireworks, vLLM, Mistral, LM Studio) use Chat Completions for compatibility.
 
+Sends `LLMStep(attachments=...)` PDFs on native OpenAI, realtime and batch. With `base_url` they raise `StepError`.
+
 Implements `BatchCapableLLMClient`, but reports `supports_batch = False` when `base_url` is set — gateways expose chat completions without the batch endpoints. Calling `submit_batch()` / `poll_batch()` on a `base_url` client raises `StepError`.
 
 ### AnthropicClient
@@ -1055,7 +1057,7 @@ AnthropicClient(
 )
 ```
 
-Adapter for Anthropic Claude models. Requires `pip install "accrue[anthropic]"`. Falls back to `ANTHROPIC_API_KEY` env var. Supports `web_search_20250305` server tool for grounding, with the strict schema kept. Automatic prompt caching via `cache_control` on system messages. The only adapter that sends `LLMStep(attachments=...)` document blocks.
+Adapter for Anthropic Claude models. Requires `pip install "accrue[anthropic]"`. Falls back to `ANTHROPIC_API_KEY` env var. Supports `web_search_20250305` server tool for grounding, with the strict schema kept. Automatic prompt caching via `cache_control` on system messages. Sends `LLMStep(attachments=...)` documents as `document` blocks.
 
 `timeout` (seconds) is forwarded to `AsyncAnthropic`. Set it when `max_tokens` exceeds roughly 21,000 -- the SDK refuses a non-streaming request of that estimated duration unless a non-default timeout was configured.
 
@@ -1075,6 +1077,8 @@ GoogleClient(
 ```
 
 Adapter for Google Gemini models. Requires `pip install "accrue[google]"`. Falls back to `GOOGLE_API_KEY` env var. Supports the `google_search` grounding tool. With grounding, structured outputs fall back to JSON mode.
+
+Sends `LLMStep(attachments=...)` PDFs as inline data.
 
 Does not implement `BatchCapableLLMClient`.
 

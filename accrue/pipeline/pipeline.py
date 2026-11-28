@@ -2109,6 +2109,7 @@ class Pipeline:
 
         from ..core.cache import _compute_step_cache_key
         from ..steps.providers.base import BatchRequest
+        from ..steps.providers.documents import documents_error
         from ..steps.providers.limits import (
             chunk_by_size,
             client_limit,
@@ -2301,8 +2302,12 @@ class Pipeline:
                     raise
                 continue
             size = estimate_request_bytes(messages, **call_kwargs)
-            limit_hit = None
-            if request_limit is not None and size > request_limit:
+            limit_hit = documents_error(
+                client, messages, call_kwargs["model"], step_name=step.name, row_index=idx
+            )
+            if limit_hit is not None:
+                pass
+            elif request_limit is not None and size > request_limit:
                 limit_hit = oversize_error(step.name, size, request_limit, scope="request")
             elif batch_max_bytes is not None and size > batch_max_bytes:
                 limit_hit = oversize_error(step.name, size, batch_max_bytes, scope="batch")

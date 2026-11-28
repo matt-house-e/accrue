@@ -9,7 +9,8 @@ from typing import Any
 
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
-from .base import LLMAPIError, LLMResponse, reject_document_blocks
+from .base import LLMAPIError, LLMResponse, is_json
+from .documents import PDF, check_documents, document_bytes, pdf_problem
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,15 @@ class GoogleClient:
     returned valid JSON with no grounding metadata, so no sign of a search.
     The request falls back to JSON mode, where Gemini 3 can also answer
     without searching and return no sources.
+
+    There is no batch path: Gemini steps always run realtime.
+
+    Attributes:
+        max_request_bytes: 50 MB, Gemini's inline limit for PDFs, which accrue
+            checks before sending (:mod:`accrue.steps.providers.limits`).
     """
+
+    max_request_bytes: int | None = 50_000_000
 
     def __init__(
         self,
@@ -63,6 +72,12 @@ class GoogleClient:
             self._client = genai.Client(**kwargs)
         return self._client
 
+    def _document_problem(self, messages: list[dict[str, Any]], model: str) -> str | None:
+        """Why this client cannot send *messages*' documents to *model*, or ``None``."""
+        if _NO_PDF_MODEL.search(model.lower()):
+            return "it does not read documents. Use a Gemini text model"
+        return pdf_problem(messages, "Gemini")
+
     async def complete(
         self,
         messages: list[dict[str, Any]],
@@ -73,7 +88,7 @@ class GoogleClient:
         tools: list[dict[str, Any]] | None = None,
         provider_kwargs: dict[str, Any] | None = None,
     ) -> LLMResponse:
-        reject_document_blocks(messages, "GoogleClient")
+        check_documents(self, messages, model)
         client = self._get_client()
 
         # Convert messages to Gemini format
@@ -83,9 +98,9 @@ class GoogleClient:
             if msg["role"] == "system":
                 system_instruction = msg["content"]
             elif msg["role"] == "user":
-                contents.append({"role": "user", "parts": [{"text": msg["content"]}]})
+                contents.append({"role": "user", "parts": _parts(msg["content"])})
             elif msg["role"] == "assistant":
-                contents.append({"role": "model", "parts": [{"text": msg["content"]}]})
+                contents.append({"role": "model", "parts": _parts(msg["content"])})
 
         try:
             from google.genai import types
@@ -132,6 +147,16 @@ class GoogleClient:
 
         content = response.text or ""
 
+        # Cut off at max_output_tokens: a parse retry would send the same
+        # request, documents included, only to be cut off again.
+        if response_format and _truncated_at_max_tokens(response) and not is_json(content):
+            raise LLMAPIError(
+                f"Google response for model '{model}' was truncated at "
+                f"max_tokens={max_tokens}; the JSON is incomplete. Raise the step's "
+                f"max_tokens (thinking tokens count towards it).",
+                retryable=False,
+            )
+
         # Extract citations from grounding metadata
         citations = _extract_citations(response) if gemini_tools else []
 
@@ -143,6 +168,41 @@ class GoogleClient:
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+# Speech and embedding models take text only.
+_NO_PDF_MODEL = re.compile(r"-tts|embedding")
+
+
+def _parts(content: Any) -> list[Any]:
+    """Convert accrue's message content to Gemini parts.
+
+    Document blocks become inline data.  The Gemini API has no filename field
+    for inline data, so a title goes in a text part ahead of its document.
+    """
+    if not isinstance(content, list):
+        return [{"text": content}]
+    parts: list[Any] = []
+    for block in content:
+        kind = block.get("type") if isinstance(block, dict) else None
+        if kind == "document":
+            if block.get("title"):
+                parts.append({"text": f"Document: {block['title']}"})
+            parts.append({"inline_data": {"mime_type": PDF, "data": document_bytes(block)}})
+        elif kind == "text":
+            parts.append({"text": block.get("text", "")})
+        else:
+            parts.append(block)
+    return parts
+
+
+def _truncated_at_max_tokens(response: Any) -> bool:
+    """Whether a Gemini *response* stopped at ``max_output_tokens``."""
+    candidates = getattr(response, "candidates", None)
+    if not isinstance(candidates, (list, tuple)) or not candidates:
+        return False
+    reason = getattr(candidates[0], "finish_reason", None)
+    return getattr(reason, "value", reason) == "MAX_TOKENS"
 
 
 def _usage_from_metadata(meta: Any, model: str) -> UsageInfo | None:

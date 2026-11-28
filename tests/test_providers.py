@@ -2377,54 +2377,6 @@ class TestAnthropicTimeout:
         assert "timeout" not in ctor.call_args.kwargs
 
 
-class TestOtherProvidersRejectAttachments:
-    @pytest.mark.asyncio
-    async def test_openai_complete_rejects(self):
-        from accrue.core.exceptions import StepError
-
-        client = OpenAIClient(api_key="test")
-        client._client = MagicMock()  # would explode if we reached the network
-        with pytest.raises(StepError) as exc:
-            await client.complete(
-                messages=_doc_message(),
-                model="gpt-4.1-mini",
-                temperature=0.2,
-                max_tokens=10,
-            )
-        assert "AnthropicClient" in str(exc.value)
-
-    @pytest.mark.asyncio
-    async def test_google_complete_rejects(self):
-        from accrue.core.exceptions import StepError
-        from accrue.steps.providers.google import GoogleClient
-
-        client = GoogleClient(api_key="test")
-        client._client = MagicMock()
-        with pytest.raises(StepError) as exc:
-            await client.complete(
-                messages=_doc_message(),
-                model="gemini-2.5-flash",
-                temperature=0.2,
-                max_tokens=10,
-            )
-        assert "GoogleClient" in str(exc.value)
-
-    def test_string_messages_are_not_rejected(self):
-        from accrue.steps.providers.base import has_document_blocks, reject_document_blocks
-
-        messages = [{"role": "user", "content": "hi"}]
-        assert has_document_blocks(messages) is False
-        reject_document_blocks(messages, "OpenAIClient")  # must not raise
-
-    def test_text_only_blocks_are_not_rejected(self):
-        from accrue.steps.providers.base import has_document_blocks
-
-        assert (
-            has_document_blocks([{"role": "user", "content": [{"type": "text", "text": "x"}]}])
-            is False
-        )
-
-
 class TestAnthropicSchemaTooComplex:
     """Anthropic's strict-schema size rejection becomes one clear, non-retried error."""
 

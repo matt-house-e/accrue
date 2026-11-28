@@ -29,7 +29,7 @@ This table is the one home for exact per-model prices in this repo; everywhere e
 2. Standard enrichment (company research, qualification) → `gpt-6-luna` or `claude-haiku-5-5`
 3. Needs reasoning or nuance → `claude-sonnet-5-5` or `gpt-6.2-sol`
 4. The hardest calls, small row counts → `claude-opus-5-5`
-5. PDFs or other documents → a `claude-*` model with `attachments=` (the only provider accrue sends documents through)
+5. PDFs → any `claude-*`, `gemini-*` or native OpenAI model with `attachments=`, except text-only ones; `batch=True` works on Anthropic and OpenAI
 
 Name the model in the script (`model="..."`) even when it is accrue's default: the default changes between releases, and a changed model re-runs every row.
 6. Needs current data → any model + `grounding=True`
@@ -82,7 +82,7 @@ LLMStep("analyze", fields={...}, model="llama3", base_url="http://localhost:1143
   Levels: `low`, `medium`, `high`, `xhigh`, `max`. Accrue merges this into its own `output_config`, so the strict JSON schema is kept. Lower effort first; turning thinking off is model-specific (Haiku 5.5 accepts `{"thinking": {"type": "disabled"}}` at `high` effort or below, Sonnet 5.5's lowest is `{"thinking": {"type": "between_tools"}}`, Opus 5.5 can't turn it off). Check the [thinking docs](https://platform.claude.com/docs/en/build-with-claude/thinking) before using these.
 - **No temperature.** Claude 5.x rejects `temperature`, and on API version `2026-10-21` (sent by anthropic SDK 2.x) every model does. Accrue only sends it where it is accepted, so leave `temperature` unset on Claude steps.
 - **Prompt caching is automatic.** The system message carries `cache_control`, so rows after the first read the cached prefix. It only works because accrue keeps row data out of the system message; keep `system_prompt_header` row-independent too. Very short system prompts are below the model's minimum cacheable length and aren't cached.
-- **Documents:** accrue's `attachments=` works only with Anthropic models for now.
+- **Documents:** up to 32 MB per request, base64-encoded (about 24 MB of PDFs).
 
 ## OpenAI
 
@@ -217,6 +217,6 @@ The same loop over `result.cost.steps` prices a finished run. Give the user one 
 | Strict JSON schema | Yes | Yes | Yes | No (`json_object`) |
 | Grounding / web search | Yes | Yes | Yes | No |
 | Batch API | Yes | Yes | No | No |
-| Document attachments | No | Yes | No | No |
+| Document attachments | PDF | Yes | PDF | No |
 | Prompt caching | Automatic (provider) | Automatic (accrue sets `cache_control`) | Automatic on long prompts (provider) | Varies |
 | Reasoning / thinking | o-series, gpt-5.x and later | On by default on 5.x | Model-dependent | Varies |

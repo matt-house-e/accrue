@@ -103,6 +103,14 @@ def _block_network(monkeypatch):
         monkeypatch.setattr(mod.Client, "send", _raise)
         patched = True
 
+    # google-genai sends async requests through aiohttp when it is installed.
+    try:
+        aiohttp = importlib.import_module("aiohttp")
+    except ModuleNotFoundError:
+        pass
+    else:
+        monkeypatch.setattr(aiohttp.ClientSession, "_request", _raise)
+
     if not patched:  # pragma: no cover — guards against a silently inert fixture
         raise RuntimeError("network block is inert: neither httpx nor httpx2 is installed")
 
