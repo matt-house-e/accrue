@@ -177,8 +177,9 @@ class GoogleClient:
         result = LLMResponse(content=content, usage=usage, citations=citations)
         if searched:
             result._searched = True
-        elif reports_searches:
-            # Only now does the absence of a search mean anything.
+        elif reports_searches and content:
+            # Only now does the absence of a search mean anything.  An empty
+            # response (a blocked prompt, say) says nothing either way.
             result._searched = False
         return result
 
