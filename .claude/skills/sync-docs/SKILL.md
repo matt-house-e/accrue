@@ -2,6 +2,8 @@
 name: sync-docs
 description: Audit the accrue repo for drift between the source (accrue/) and the docs (docs/ + README.md) — undocumented public API, missing step-type guides, stale CLAUDE.md tables, broken cross-refs — and surface proposed patches without applying them. Use when the user wants to check or fix doc drift.
 allowed-tools: Read, Grep, Glob, Bash(grep:*), Bash(gh:*), Bash(pytest:*), Bash(python:*), Bash(mkdocs:*)
+metadata:
+  internal: true
 ---
 
 Audit the accrue repo for drift between `accrue/` (the source) and `docs/` + `README.md` (the docs).

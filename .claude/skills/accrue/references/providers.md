@@ -18,7 +18,7 @@ This table is the one home for exact per-model prices in this repo; everywhere e
 
 - Batch APIs (OpenAI, Anthropic) are 50% off both directions.
 - Claude Haiku 5.5 costs more for prompts over 100K tokens ($0.50 / $2.50).
-- Anthropic web search costs $10 per 1,000 searches on top of tokens, and search results count as input tokens.
+- Web search is charged per search on top of tokens, and the search results count as input tokens: Anthropic $10 per 1,000 searches; OpenAI $10 per 1,000 calls (the `web_search` tool accrue uses); Google's price is in the Gemini line below. Checked 2026-11-28.
 - OpenAI retired `gpt-4.1-nano` and `o4-mini` on 2026-10-23, and `gpt-4.1-mini` and `gpt-4.1` shut down on 2027-01-14 (OpenAI's replacement for both: `gpt-6-luna`, now accrue's default).
 - `gemini-2.5-flash` is deprecated; from 2026-12-01 Google routes it to `gemini-3.5-flash-lite`. Google Search grounding on Gemini 3.x is free for 5,000 requests a month, then $14 per 1,000.
 - The `gpt-5.x`/`gpt-6.x` models are reasoning models: accrue leaves out `temperature`, and their reasoning tokens count against `max_tokens` (billed as output). `gpt-6-luna` defaults to `medium` effort; on simple classification it used about 15 reasoning tokens a row (checked 2026-11-28), and `provider_kwargs={"reasoning": {"effort": "low"}}` cut that to 0. If the budget runs out before the JSON, accrue fails the row with a "truncated at max_tokens" error.
@@ -29,7 +29,9 @@ This table is the one home for exact per-model prices in this repo; everywhere e
 2. Standard enrichment (company research, qualification) → `gpt-6-luna` or `claude-haiku-5-5`
 3. Needs reasoning or nuance → `claude-sonnet-5-5` or `gpt-6.2-sol`
 4. The hardest calls, small row counts → `claude-opus-5-5`
-5. PDFs or other documents → a `claude-*` model with `attachments=`
+5. PDFs or other documents → a `claude-*` model with `attachments=` (the only provider accrue sends documents through)
+
+Name the model in the script (`model="..."`) even when it is accrue's default: the default changes between releases, and a changed model re-runs every row.
 6. Needs current data → any model + `grounding=True`
 
 ## Provider Setup
@@ -71,7 +73,7 @@ LLMStep("analyze", fields={...}, model="llama3", base_url="http://localhost:1143
 ## Anthropic (Claude 5.x)
 
 - **Thinking is on by default.** Thinking tokens count against `max_tokens` and are billed as output. Accrue's default `max_tokens` is 4000, which a thinking model can use up before it writes the JSON; accrue then fails the row with a clear "cut off at max_tokens" error. Set `max_tokens=16000` (or more) on Claude steps.
-- **Long outputs need a timeout.** Above about 21,000 `max_tokens` the Anthropic SDK refuses a non-streaming request unless a timeout is set: `client=AnthropicClient(timeout=600)`.
+- **Long outputs need a timeout.** The Anthropic SDK refuses a non-streaming request it expects to take over ten minutes, which it works out from `max_tokens` (the line is at roughly 21,000). Above that, set a timeout: `client=AnthropicClient(timeout=600)`.
 - **Effort is the main cost control:**
   ```python
   LLMStep("classify", fields={...}, model="claude-haiku-5-5",
@@ -80,7 +82,7 @@ LLMStep("analyze", fields={...}, model="llama3", base_url="http://localhost:1143
   Levels: `low`, `medium`, `high`, `xhigh`, `max`. Accrue merges this into its own `output_config`, so the strict JSON schema is kept. Lower effort first; turning thinking off is model-specific (Haiku 5.5 accepts `{"thinking": {"type": "disabled"}}` at `high` effort or below, Sonnet 5.5's lowest is `{"thinking": {"type": "between_tools"}}`, Opus 5.5 can't turn it off). Check the [thinking docs](https://platform.claude.com/docs/en/build-with-claude/thinking) before using these.
 - **No temperature.** Claude 5.x rejects `temperature`, and on API version `2026-10-21` (sent by anthropic SDK 2.x) every model does. Accrue only sends it where it is accepted, so leave `temperature` unset on Claude steps.
 - **Prompt caching is automatic.** The system message carries `cache_control`, so rows after the first read the cached prefix. It only works because accrue keeps row data out of the system message; keep `system_prompt_header` row-independent too. Very short system prompts are below the model's minimum cacheable length and aren't cached.
-- **Documents:** `attachments=` works only with Anthropic.
+- **Documents:** accrue's `attachments=` works only with Anthropic models for now.
 
 ## OpenAI
 
@@ -97,6 +99,17 @@ Accrue doesn't send `temperature` to reasoning models, or to `chat-latest` (it r
 ## Google
 
 `provider_kwargs` is merged into the Gemini generation config. Grounding uses Google Search.
+
+## Data handling
+
+Rows, and any attached documents, are sent to the model provider. When the data is confidential or personal, tell the user before the first call and let them decide. What you can do:
+
+- Send only the columns the model needs (see "Enrich once, join back" in patterns.md).
+- OpenAI: `provider_kwargs={"store": False}` stops requests being stored for the dashboard.
+- Keep the data on the user's machine with a local model through `base_url` (Ollama, vLLM). No strict schema, batch or web search there.
+- Leave `capture="prompts"` off: it writes prompts and responses to the run log on disk.
+- Retention, training use and regional processing depend on the user's own agreement with the provider. Point them to it and don't promise anything on the provider's behalf.
+- Web search sends queries built from the row to a search service. Don't ground steps over data that shouldn't leave.
 
 ## provider_kwargs in general
 
@@ -162,30 +175,40 @@ LLMStep("enrich", fields={...}, batch=True)
 
 ## Cost estimation
 
-Use `pipeline.plan(data, sample_size=3, config=config)`. It runs the sample rows for real (a small, paid cost), then extrapolates the measured tokens to every row. It reports tokens per step in `plan.estimated_cost.steps`. `prompt_tokens` is only the uncached input: the cached system prompt is in `cache_write_tokens` (charged at 1.25x input) and `cache_read_tokens` (0.1x input; 0.05x on Sonnet 5.5 and Opus 5.5). Price all four:
+Use `pipeline.plan(data, sample_size=3, config=config)`. It runs the sample rows for real (a small, paid cost), then extrapolates the measured tokens to every row. It reports tokens per step in `plan.estimated_cost.steps`. `prompt_tokens` is only the uncached input: the cached system prompt is in `cache_write_tokens` and `cache_read_tokens`, which each provider charges at its own multiple of the input price. Price all four, using the table above for the per-token prices:
 
 ```python
-# $/MTok input, $/MTok output, cache-read multiplier
-PRICES = {"claude-haiku-5-5": (0.10, 0.50, 0.1), "claude-sonnet-5-5": (2.0, 10.0, 0.05)}
+# $/MTok input, $/MTok output, cache-write multiplier, cache-read multiplier.
+# Add a line for every model the pipeline uses. Multipliers: Anthropic writes 1.25, reads 0.1 (0.05 on Sonnet 5.5
+# and Opus 5.5). For other providers take them from the pricing page; (1.0, 1.0) over-estimates slightly, which is the safe side.
+PRICES = {
+    "gpt-6-luna": (0.10, 0.50, 1.0, 1.0),
+    "claude-haiku-5-5": (0.10, 0.50, 1.25, 0.1),
+    "claude-sonnet-5-5": (2.0, 10.0, 1.25, 0.05),
+}
 
 plan = pipeline.plan(data, sample_size=3, config=config)
 total = 0.0
 for name, u in plan.estimated_cost.steps.items():
-    price_in, price_out, read_mult = PRICES.get(u.model, (0.0, 0.0, 0.1))
+    if not u.model:
+        continue                      # a FunctionStep has no tokens to price
+    price_in, price_out, write_mult, read_mult = PRICES[u.model]   # a KeyError beats a silent $0
     total += (
         u.prompt_tokens * price_in
-        + u.cache_write_tokens * price_in * 1.25
+        + u.cache_write_tokens * price_in * write_mult
         + u.cache_read_tokens * price_in * read_mult
         + u.completion_tokens * price_out
     ) / 1e6
 print(f"~${total:.2f}")
 ```
 
+The same loop over `result.cost.steps` prices a finished run. Give the user one rounded figure in their own currency, and call it an estimate.
+
 - Thinking tokens are already in `completion_tokens`.
 - Halve batch steps, and estimate them with `batch=False`: `plan()` on a batch step submits a real batch.
 - Scale gated (`run_if` / `skip_if`) steps by the share of rows you expect to pass; `plan()` assumes every row runs them.
 - A repeat `plan()` over cached rows reports zero; pass `EnrichmentConfig(enable_caching=False)` to re-estimate.
-- Add $10 per 1,000 searches for Anthropic grounding.
+- Add the per-search charge for grounded steps and `web_search()` steps: $10 per 1,000 on Anthropic and OpenAI, $14 per 1,000 on Gemini 3.x after the free allowance. A row can trigger more than one search; cap it on Anthropic with `max_searches`.
 
 ## Feature Comparison
 
@@ -195,5 +218,5 @@ print(f"~${total:.2f}")
 | Grounding / web search | Yes | Yes | Yes | No |
 | Batch API | Yes | Yes | No | No |
 | Document attachments | No | Yes | No | No |
-| Prompt caching | Automatic (provider) | Automatic (accrue sets `cache_control`) | No | Varies |
+| Prompt caching | Automatic (provider) | Automatic (accrue sets `cache_control`) | Automatic on long prompts (provider) | Varies |
 | Reasoning / thinking | o-series, gpt-5.x and later | On by default on 5.x | Model-dependent | Varies |

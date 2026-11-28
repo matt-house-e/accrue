@@ -2,6 +2,8 @@
 
 Every snippet assumes `import pandas as pd` and `from accrue import ...` for the names it uses. Check signatures with `help()` if in doubt.
 
+Contents: [Single step](#single-step-enrichment) · [Enrich once, join back](#enrich-once-join-back) · [Gate](#gate-pattern-cost-optimisation) · [Fan-out](#fan-out-parallel-independent-steps) · [Chain](#chain-pattern-internal-fields) · [Search then analyse](#search-then-analyse-web_search) · [Conditional](#conditional-enrichment-run_if--skip_if) · [FunctionStep](#functionstep-for-prepost-processing) · [Documents](#documents-pdfs) · [Checkable answers](#checkable-answers-evidence-and-a-review-queue) · [Failure handling](#failure-handling) · [Batch](#batch-mode) · [Watching a run](#watching-a-run) · [Iterating on prompts](#iterating-on-prompts) · [Repeated runs](#repeated-runs-for-reliability) · [Incremental](#incremental-enrichment) · [Settings by scale](#configuration-by-scale)
+
 ## Single-Step Enrichment
 
 All fields related, same model, same grounding, no dependencies.
@@ -15,7 +17,7 @@ pipeline = Pipeline([
         system_prompt_header="You are qualifying B2B accounts for sales outreach.",
         fields={
             "industry": {"prompt": "Primary industry", "enum": ["Fintech", "Healthcare", "Retail", "Other"]},
-            "employee_count": {"prompt": "Estimated headcount", "examples": ["500+"]},
+            "employee_band": {"prompt": "Headcount band", "enum": ["1-50", "51-500", "501-5000", "5000+", "Unknown"]},
             "icp_fit": {"prompt": "ICP fit assessment", "enum": ["Strong", "Moderate", "Weak"]},
             "summary": "One-sentence summary, under 25 words",
         },
@@ -28,6 +30,26 @@ data = pd.read_csv("accounts.csv")                      # run() takes data, not 
 result = pipeline.run(data, config=config, output_file="enriched.csv")
 print(result.summary())
 ```
+
+## Enrich once, join back
+
+When many rows share the thing being enriched (contacts at the same company, SKUs with the same description), enrich the distinct inputs and merge the answers back. The cache key covers the whole row, so rows that differ only by an ID are separate paid calls unless you do this.
+
+```python
+contacts = pd.read_csv("contacts.csv")
+keys = ["company_name", "domain"]                     # what the model needs to see
+companies = contacts[keys].drop_duplicates().dropna(subset=["domain"]).reset_index(drop=True)
+
+result = pipeline.run(companies, config=config, output_file="companies_enriched.csv")
+out = contacts.merge(result.data, on=keys, how="left")   # back to one row per contact
+out.to_csv("contacts_enriched.csv", index=False, encoding="utf-8-sig")
+```
+
+Give `plan()` the distinct frame (`companies`), so its estimate is for the calls that will be made. The same shape keeps columns the model doesn't need, such as emails, out of the prompt.
+
+- Key on the columns the answer depends on, and nothing else.
+- Blank keys don't match in a merge. Fill them first (`fillna("")`), or leave those rows out and report them.
+- Check `len(out) == len(contacts)` after the merge: a key that isn't unique in the enriched frame multiplies rows.
 
 ## Gate Pattern (Cost Optimisation)
 
@@ -48,7 +70,8 @@ pipeline = Pipeline([
     ),
     LLMStep("deep_research",
         fields={
-            "competitive_landscape": "Competitive position in two sentences, or null",
+            "competitive_landscape": {"prompt": "Competitive position in two sentences, or `unknown` if nothing reliable is found",
+                                      "default": None},
             "growth_signals": {"prompt": "Recent funding, hiring or expansion", "type": "List[String]"},
         },
         depends_on=["classify"],
@@ -76,7 +99,8 @@ pipeline = Pipeline([
         "tech_stack": {"prompt": "Known technologies used", "type": "List[String]"},
     }, grounding=True),
     LLMStep("news", fields={
-        "recent_news": "Most recent significant company news, under 50 words, or null",
+        "recent_news": {"prompt": "Most recent significant company news, under 50 words, or `unknown` if none is found",
+                        "default": None},
     }, grounding=True),
     # Waits for all three
     LLMStep("synthesize", fields={
@@ -91,14 +115,14 @@ If any of the three fails on a row, `synthesize` is skipped on that row (see [Fa
 
 ## Chain Pattern (Internal Fields)
 
-`__` fields pass context to later steps and are dropped from the output.
+`__` fields pass context to later steps and are dropped from the output. They work from a `FunctionStep` (as `web_search()` does below). In accrue 1.7.0 and earlier, an `LLMStep`'s strict JSON schema is built without them and allows no extra keys, so set `structured_outputs=False` on a step that must write one, or give the field an ordinary name and drop the column afterwards. Later releases include them in the schema. Check the first sample row: if the next step's answers ignore the context, this is why.
 
 ```python
 pipeline = Pipeline([
     LLMStep("company_research", fields={
         "__company_context": "Company background: products, market position, recent developments. 2-3 paragraphs.",
-        "company_size": {"prompt": "Size category", "enum": ["Startup", "SMB", "Mid-Market", "Enterprise"]},
-    }, grounding=True),
+        "company_size": {"prompt": "Size category", "enum": ["Startup", "SMB", "Mid-Market", "Enterprise", "Unknown"]},
+    }, grounding=True, structured_outputs=False),   # needed for the __ field on accrue 1.7.0 and earlier
     LLMStep("person_research", fields={
         "role_fit": {"prompt": "Relevance of this person's role to our product, given the company context",
                      "enum": ["High", "Medium", "Low"]},
@@ -109,7 +133,7 @@ pipeline = Pipeline([
 
 ## Search Then Analyse (`web_search`)
 
-`grounding=True` is simpler for most pipelines. `web_search()` returns a function for a `FunctionStep` that searches on its own (Anthropic, OpenAI or Google, picked from the model name), so the analysis step can run with `batch=True` at 50% off and the research is cached separately: a prompt change doesn't search again.
+`grounding=True` is simpler for most pipelines. `web_search()` returns a function for a `FunctionStep` that searches on its own (Anthropic, OpenAI or Google, picked from the model name), so the analysis step can run with `batch=True` at 50% off and the research is cached separately: a prompt change in the analysis step doesn't search again. The research cache does not notice a change to the query text or model, so pass `cache_version="v2"` to the `FunctionStep` when you edit either.
 
 ```python
 from accrue import FunctionStep, LLMStep, Pipeline, web_search
@@ -187,7 +211,7 @@ Bump `cache_version="v2"` on a FunctionStep when you change its logic, or the ca
 
 ## Documents (PDFs)
 
-Put a `Document`, a file path, bytes, or a list of them in a column and name it in `attachments=`. Anthropic only.
+Put a `Document`, a file path, bytes, or a list of them in a column and name it in `attachments=`. Accrue sends attachments through Anthropic models only for now. One row per thing you want answers about: a contract and its amendments go on the same row as a list.
 
 ```python
 import pandas as pd
@@ -205,7 +229,46 @@ pipeline = Pipeline([
 ])
 ```
 
-The column is left out of the prompt's row data. The cache key hashes the file's bytes, so an edited PDF at the same path re-runs.
+The column is left out of the prompt's row data. The cache key hashes the file's bytes, so an edited PDF at the same path re-runs. PDFs cost far more tokens than a row of text, so always measure with `plan()` first.
+
+## Checkable answers (evidence and a review queue)
+
+For work someone will sign off, pair each value with the words it came from, let absent values be empty, and send disagreements to a person.
+
+```python
+from typing import Literal
+from pydantic import BaseModel
+import accrue
+from accrue import EnrichmentConfig, LLMStep, Pipeline, describe_from_specs
+
+class Terms(BaseModel):
+    term_months: float | None
+    term_quote: str
+    auto_renewal: Literal["yes", "no", "not stated"]
+    auto_renewal_quote: str
+
+specs = {
+    "term_months": "Initial term in months. null if the contract has no fixed term.",
+    "term_quote": "The sentence the term was taken from, copied exactly, with its clause number. Empty string if there is none.",
+    "auto_renewal": "Does the contract renew automatically unless notice is given?",
+    "auto_renewal_quote": "The sentence that answers the renewal question, copied exactly, with its clause number. Empty string if there is none.",
+}
+pipeline = Pipeline([
+    LLMStep("terms", fields=specs, model="claude-sonnet-5-5", max_tokens=16000, attachments="files",
+            system_prompt_header="Answer only from the attached documents. Where an amendment changes a term, the amendment wins.",
+            schema=describe_from_specs(Terms, specs), structured_outputs=True),
+])
+
+runs = [pipeline.run(rows, config=EnrichmentConfig(cache_dir=f".accrue/run-{i}", cache_ttl=0)) for i in range(3)]
+# with enable_checkpointing=True, give each run its own checkpoint_dir as well
+merged = accrue.merge_runs(runs, fields=["term_months", "auto_renewal"])
+merged.needs_review        # cells with no majority: the review queue
+```
+
+- Vote on the values, not the quotes: quotes differ in wording between runs without the answer differing.
+- `merge_runs` votes on enums, numbers, booleans and dates. For free-text `String` fields it keeps the first run's answer and does not flag disagreement, so pass `resolve={"field": "majority"}` (with a `key=` that normalises case and spacing) for a text field you want voted on.
+- Also review rows where a value is present but its quote is empty.
+- Three runs cost three times as much. Say so, and offer one run plus a hand check of a sample as the cheaper option.
 
 ## Failure handling
 
@@ -261,10 +324,10 @@ import accrue
 runs = [pipeline.run(data, config=EnrichmentConfig(cache_dir=f".accrue/run-{i}")) for i in range(3)]
 merged = accrue.merge_runs(runs)
 merged.data.to_csv("merged.csv", index=False)
-merged.needs_review       # cells without a majority
+merged.needs_review       # cells without a majority (free-text String fields are not voted on by default)
 ```
 
-Each run needs its own `cache_dir`; otherwise runs 2 and 3 replay run 1 from the cache.
+Each run needs its own `cache_dir`; otherwise runs 2 and 3 replay run 1 from the cache. If checkpointing is on, give each its own `checkpoint_dir` too, for the same reason.
 
 ## Incremental Enrichment
 
@@ -285,7 +348,7 @@ Cache entries expire after `cache_ttl` (default one hour). Raise it, or set `0`,
 |------|---------|------------|-------|
 | 10 | 10 | No | No |
 | 100 | 10 | No | No |
-| 1,000 | 20 | Yes | Consider |
+| 1,000 | 20 | Yes | If nobody is waiting |
 | 10,000 | 50 | Yes | Yes |
 | 50,000 | 100 | Yes | Yes |
 

@@ -13,7 +13,7 @@ or `backlog`, not code.
 | Private-terms check | PRs, issues, comments and reviews | `.github/workflows/private-terms.yml` |
 | Private-terms guard | Before `git commit` / `gh` writes; pre-commit | `.claude/hooks/private-terms.sh`, `.pre-commit-config.yaml` |
 | Lint-on-edit | After each Claude Code Edit/Write: ruff check + format check | `.claude/hooks/lint-changed.sh` |
-| `/accrue` | Build an enrichment pipeline interactively | `.claude/skills/accrue/` |
+| `/accrue` | Build an enrichment pipeline interactively. The one skill users install: `.claude-plugin/marketplace.json` exposes it as a plugin, and the other skills carry `metadata.internal: true` so installers skip them | `.claude/skills/accrue/` |
 | `/ship-issue <num>` | Issue to PR: plan, code, test, lint | `.claude/skills/ship-issue/` |
 | `/release <version>` | Bump version, draft CHANGELOG, commit, tag, push (publishes to PyPI) | `.claude/skills/release/` |
 | `/sync-docs` | Find drift between `accrue/` and the docs | `.claude/skills/sync-docs/` |

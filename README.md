@@ -84,7 +84,13 @@ That covers OpenRouter (one key for hundreds of models), Ollama, vLLM, Groq, Tog
 
 ## Using it with Claude Code
 
-Accrue ships a `/accrue` skill for [Claude Code](https://claude.ai/claude-code). Describe the job and it designs the fields, picks a model, estimates the cost and writes the script for you to review and run.
+Accrue has a `/accrue` skill for [Claude Code](https://claude.ai/claude-code). Describe the job and it designs the fields, tries them on a few rows, estimates the cost and writes the script for you to review and run. Install it in the project you're working in:
+
+```
+/plugin install accrue --marketplace matt-house-e/accrue
+```
+
+For other agents, or without the plugin: `npx skills add matt-house-e/accrue --skill accrue`.
 
 ```
 > /accrue
@@ -92,7 +98,7 @@ Accrue ships a `/accrue` skill for [Claude Code](https://claude.ai/claude-code).
   Try it on 5 rows first and show me the results.
 ```
 
-See [Using the Claude Code skill](docs/getting-started/claude-code-skill.md).
+See [Using the accrue skill](docs/getting-started/claude-code-skill.md).
 
 ## Why Accrue
 
@@ -228,7 +234,7 @@ Accrue is built for **100 to 50,000 rows**: too many to do by hand or one call a
 | Section | Description |
 |---------|-------------|
 | [Getting Started](docs/getting-started/quickstart.md) | Installation, first pipeline, core concepts |
-| [Claude Code Skill](docs/getting-started/claude-code-skill.md) | Building pipelines with `/accrue` |
+| [The accrue skill](docs/getting-started/claude-code-skill.md) | Installing the skill and building pipelines with `/accrue` |
 | [Guides](docs/guides/) | Field specs, providers, caching, batch API, web search, attachments, hooks, run logs, errors, configuration |
 | [Cookbook](docs/cookbook/) | End-to-end examples: [company enrichment](docs/cookbook/company-enrichment.md), [lead scoring](docs/cookbook/lead-scoring.md), [content analysis](docs/cookbook/content-analysis.md), [batch processing](docs/cookbook/batch-processing.md) |
 | [API Reference](docs/reference/api.md) | Every public export |

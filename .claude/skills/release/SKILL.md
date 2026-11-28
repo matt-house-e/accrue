@@ -3,6 +3,8 @@ name: release
 description: Cut an accrue release through a release PR — bump the version in pyproject.toml, accrue/__init__.py and uv.lock, promote CHANGELOG [Unreleased], regenerate the run-log fixture, merge, then create the GitHub release that triggers the PyPI publish workflow. Use when the user wants to cut, ship, or publish a new accrue release or version bump.
 argument-hint: <new-version e.g. 1.6.0>
 allowed-tools: Read, Edit, Grep, Glob, Bash(git:*), Bash(gh:*), Bash(grep:*), Bash(awk:*), Bash(ruff:*), Bash(pytest:*), Bash(python:*), Bash(pip:*), Bash(uv:*)
+metadata:
+  internal: true
 ---
 
 You are cutting release v$ARGUMENTS of accrue.

@@ -135,11 +135,13 @@ LLMStep(
 
 ### Structured outputs
 
-With dict field specs, OpenAI, Anthropic and Gemini get a strict JSON schema built from the specs (enums enforced by the decoder). `list[str]` fields, `base_url` gateways and unknown clients get `json_object`. Grounding on Anthropic or Google turns the strict schema off for that step.
+With dict field specs, OpenAI, Anthropic and Gemini get a strict JSON schema built from the specs (enums enforced by the decoder). `list[str]` fields, `base_url` gateways and unknown clients get `json_object`. Grounding on Google turns the strict schema off for that step (accrue still validates the parsed answer, so an off-list enum value is retried and then fails the row); OpenAI and Anthropic keep it.
+
+In accrue 1.7.0 and earlier, every field in the generated schema is required and not nullable (later releases make a field with `"default": None` nullable and put `__` fields in the schema): `String` is a string, `Number` a number, an `enum` one of its members. A model cannot return null for them, whatever the prompt says. For a value that may be absent, use a custom `schema=` with `X | None` (next section), an enum member such as `"Unknown"`, or for free text a refusal phrase plus `"default": None` (see [FieldSpec](#fieldspec)). `__` internal fields are left out of the generated schema, so an `LLMStep` that must write one needs `structured_outputs=False`.
 
 ### Custom `schema=`
 
-A Pydantic model validates each response. With `structured_outputs=True` it is also sent as the strict schema. The decoder reads each property's description, so copy the spec prompts in:
+A Pydantic model validates each response. With `structured_outputs=True` it is also sent as the strict schema. This is how to get nullable fields (`int | None`) and nested objects. The decoder reads each property's description, so copy the spec prompts in:
 
 ```python
 from pydantic import BaseModel
@@ -211,11 +213,13 @@ Caching needs both `config.enable_caching` and the step's `cache` (both default 
     "enum": ["A", "B", "Other"],       # allowed values
     "examples": ["..."],
     "bad_examples": ["..."],
-    "default": None,                   # replaces refusal phrases ("N/A", "unknown", ...)
+    "default": None,                   # replaces a refusal phrase or empty string ("N/A", "unknown", "not specified", ...)
 }
 ```
 
-Shorthand: `{"field": "prompt text"}` is `{"field": {"prompt": "prompt text"}}`. `fields=["a", "b"]` names fields with no specs. Unknown keys are rejected when the step is built (a pydantic `ValidationError`).
+Shorthand: `{"field": "prompt text"}` is `{"field": {"prompt": "prompt text"}}`. Unknown keys are rejected when the step is built (a pydantic `ValidationError`). Always give `LLMStep` a dict: the list form (`fields=["a", "b"]`) puts no field names or instructions in the generated prompt, so it only suits a step with its own `system_prompt`.
+
+`default` is applied after the call, and only to a value that is `None`, empty, or one of accrue's refusal phrases. It does not make a `Number`, `Boolean` or `Date` field nullable.
 
 ## GroundingConfig
 
@@ -291,7 +295,7 @@ merged = accrue.merge_runs([r1, r2, r3])      # per-cell vote across independent
 merged.data; merged.needs_review; print(merged.summary())
 ```
 
-`merge_runs` needs independent runs: give each its own `cache_dir`, or run 2 replays run 1 from the cache. Majority vote for enums, numbers, booleans, dates, lists and JSON; run 0's answer for free-text strings. `key=` normalises values before comparing; `resolve=` takes a rule name or a resolver.
+`merge_runs` needs independent runs: give each its own `cache_dir`, or run 2 replays run 1 from the cache. Majority vote for enums, numbers, booleans, dates, lists and JSON; run 0's answer for free-text strings, which are never flagged for review unless you pass `resolve={"field": "majority"}`. `fields=[...]` limits which fields are merged. `key=` normalises values before comparing; `resolve=` takes a rule name or a resolver.
 
 ## Errors
 
