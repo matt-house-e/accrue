@@ -25,6 +25,11 @@ class LLMResponse:
     usage: UsageInfo | None = None
     citations: list[Citation] = field(default_factory=list)
 
+    # Whether the response shows a web search ran, set by the built-in adapters.
+    # None: no search tool was sent, or the provider can't tell us.  Unannotated,
+    # so it is not a dataclass field and not part of the public signature.
+    _searched = None
+
 
 # ---------------------------------------------------------------------------
 # Batch API types

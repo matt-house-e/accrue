@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `attachments=` sends PDFs on OpenAI (realtime and batch) and Gemini, as well as Anthropic. Non-PDFs, gateways and text-only models fail the row before any call. (#179)
+- A grounded step logs one warning when rows were answered without a web search (OpenAI, Anthropic, Gemini 3 and 4). The web search guide now explains that Gemini searches but leaves sources out of JSON answers. (#PRNUM)
 
 ## [1.8.0] - 2026-11-28
 
