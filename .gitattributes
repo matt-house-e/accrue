@@ -1,0 +1,3 @@
+# Golden run-log fixtures are byte-exact: prompt_ref offsets index into the
+# sidecar, so CRLF conversion on a Windows checkout would corrupt them (#137).
+*.jsonl -text

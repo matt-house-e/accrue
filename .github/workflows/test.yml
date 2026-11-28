@@ -24,10 +24,22 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Ubuntu legs keep the bare "test (3.x)" names that branch protection
+    # requires; Windows legs are "test-windows (3.x)".
+    name: ${{ matrix.os == 'windows-latest' && format('test-windows ({0})', matrix.python-version) || format('test ({0})', matrix.python-version) }}
+    runs-on: ${{ matrix.os }}
     strategy:
+      # A Windows-only failure should not cancel the Linux legs (or the
+      # reverse): seeing which platforms break is the point of the matrix.
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
+    defaults:
+      run:
+        # bash on Windows too: pwsh only fails a step on the *last* command's
+        # exit code, so a failing `ruff check` would be masked.
+        shell: bash
 
     steps:
       - uses: actions/checkout@v4
@@ -46,4 +58,21 @@ jobs:
           ruff format --check .
 
       - name: Test
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13') }}
         run: pytest
+
+      # One leg measures coverage: terminal summary in the log, XML + HTML
+      # as a build artifact. No upload service, no secrets, no threshold yet.
+      - name: Test with coverage
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' }}
+        run: pytest --cov --cov-report=term --cov-report=xml --cov-report=html
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            coverage.xml
+            htmlcov/
+          if-no-files-found: warn
