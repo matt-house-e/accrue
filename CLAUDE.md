@@ -41,6 +41,28 @@ client work. Describe the shape of the case instead ("a contract-analysis projec
 25 `{value, source}` fields", "a downstream verify step"). Generic field names are fine.
 A local hook and a CI check enforce a list of private terms (see AGENTS.md).
 
+## Writing style
+
+This applies to everything readers see: README, docs, CHANGELOG, issues, PRs and code
+comments. Write it the way you'd explain it to a colleague: plain, direct and brief.
+
+- Plain British English, short sentences. Few em-dashes, few bold lead-ins, no emoji.
+- Say what it does and how to use it. Leave out how a bug was found or a design evolved;
+  that belongs in the PR.
+- No issue numbers in docs or README prose. A "See also" link at the end of a guide is fine.
+- No internal planning words in public: "spike", "epic", "phase 6B", "v0.2 capture",
+  "adversarial review".
+- Avoid stock phrasing: "the meta move", "it's not X, it's Y", "verified, not guessed",
+  "This is on purpose:", "self-healing".
+- Only claim what the code does. No "reproducible" or "deterministic" outputs: say runs
+  are recorded, cached and comparable. Don't knock competitors with claims you can't source.
+- CHANGELOG: one or two lines per entry, the user-facing effect first, then the PR:
+  ``- `merge_runs()` combines repeated runs into one answer per cell. (#161)``. Add a
+  "Behaviour changes" list to a release when there are any. Detail goes in the PR and docs.
+- Code comments: say why, briefly. An issue link is fine where it saves a paragraph.
+- Issues and PRs: plain titles in the repo format (see GitHub Issues below), short
+  bodies: problem, proposal, done when.
+
 ## Commands
 
 ```bash

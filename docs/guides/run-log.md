@@ -63,7 +63,7 @@ Every line is a JSON object carrying the same three envelope fields, followed by
 
 #### Manifest
 
-The `manifest` object (issue #138) describes *what the pipeline is*, for a dashboard's read-only Overview: the steps and their types, the model and params per step, the enrichment-field schema, and the run config. It is introspected **once at run start** from the real `Pipeline` / `Step` / response-model objects — row-independent, deterministic (no timestamps or rng), and additive to schema v1. It never touches the cached `system` prompt half, so it cannot affect provider prompt caching (#107).
+The `manifest` object describes *what the pipeline is*, for a dashboard's read-only Overview: the steps and their types, the model and params per step, the enrichment-field schema, and the run config. It is introspected **once at run start** from the real `Pipeline` / `Step` / response-model objects — row-independent, deterministic (no timestamps or rng), and additive to schema v1. It never touches the cached `system` prompt half, so it cannot affect provider prompt caching.
 
 ```jsonc
 "manifest": {
@@ -94,7 +94,7 @@ How each part is introspected:
 - **`config`** mirrors the run's `EnrichmentConfig` (`max_workers`, `caching`, `checkpointing`) plus the `capture` tier; `batch` is `true` when any step opts into the batch API (there is no config-level batch flag).
 - **`steps[].type`** is `type(step).__name__`. **`steps[].model`** carries the LLM step's model `id`, the `provider` (from `base_url`'s host, e.g. `openrouter.ai` → `"openrouter"`, else the model-name prefix: `claude-*` → `anthropic`, `gemini-*` → `google`, else `openai`), and the **effective** `temperature` / `max_tokens` the runtime would send (the step's value, or the config fallback). FunctionSteps and any step with no model report `"model": null`.
 - **`steps[].condition`** is a literal expression string only when a step exposes one; `run_if` / `skip_if` predicates are lambdas and can't be introspected to a string, so predicate-gated steps report `null`.
-- **`steps[].system_prompt`** carries the LLM step's **row-independent `system` prompt half** — the exact cached prefix (#107), so the Overview can show the instruction the model follows. It is assembled once at run start (pure prompt building, no provider call) and passed through the same `_sanitize_secrets` redaction the capture sidecar uses. It is `null` for FunctionSteps and any step with no system prompt. Row-independence is **verified, not assumed**: the half is built against two different dummy rows and compared — if they differ, the step is leaking row data into its cached prefix (a #107 bug), so the manifest emits `null` and warns rather than embedding per-row content or failing the run.
+- **`steps[].system_prompt`** carries the LLM step's **row-independent `system` prompt half** — the exact cached prefix, so the Overview can show the instruction the model follows. It is assembled once at run start (pure prompt building, no provider call) and passed through the same `_sanitize_secrets` redaction the capture sidecar uses. It is `null` for FunctionSteps and any step with no system prompt. Accrue checks it really is row-independent by building it for two different dummy rows. If they differ, the step is leaking row data into its cached prefix, so the manifest emits `null` and warns instead of embedding per-row content or failing the run.
 - **`fields[].type`** / `enum` / `description` come from introspecting each step's response model. Inline `FieldSpec`s map `String`/`Date` → `str`, `Number` → `float`, `Boolean` → `bool`, `List[String]` → `list`, `JSON` → `json`, and any `enum` → `type:"enum"` with its members; a custom Pydantic `schema=` is read by field annotation (`int`/`float`/`bool`/`str`, `Literal`/`Enum` → `enum`, any list → `list`, a nested model, dataclass, `dict` or `TypedDict` → `object`). When a step has both, the `schema=` annotation is the `type`, because that is what the output is validated into, and the field spec keeps `enum` and `description`. The spec's type is used instead when the annotation says less: one that maps to `unknown` (such as a multi-type `Union`), or a plain `str` on a spec with an `enum`. A step with field specs and no `schema=` reports exactly what the specs say. Fields with no introspectable source — FunctionStep outputs, `__` inter-step fields, or LLM `list` fields on the permissive default schema — report `type:"unknown"` rather than a fabricated value. `internal` is `true` for `__`-prefixed fields.
 
 ### `step_start` — per step, before its rows
@@ -108,7 +108,7 @@ How each part is introspected:
 
 ### `row_attempt` — per LLM provider attempt (additive, v1)
 
-Emitted once per provider call an LLM step makes, **before** the row's single `row_complete`: a cell that retries yields several `row_attempt` records then one `row_complete`; a cell that succeeds first try yields one `row_attempt` then its `row_complete`. Only LLM steps emit it — function steps have no provider attempts. Additive within v1 (issue #134): a consumer that only knows `row_complete` ignores these lines and still applies the row.
+Emitted once per provider call an LLM step makes, **before** the row's single `row_complete`: a cell that retries yields several `row_attempt` records then one `row_complete`; a cell that succeeds first try yields one `row_attempt` then its `row_complete`. Only LLM steps emit it — function steps have no provider attempts. Additive within v1: a consumer that only knows `row_complete` ignores these lines and still applies the row.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -153,7 +153,7 @@ A cell that is rate-limited once, then parses cleanly:
 | `usage` | `object` | [Usage object](#usage-objects-and-cost) aggregated over the step's rows. |
 | `elapsed_s` | `float` | Wall-clock seconds for the step. |
 | `batch_id` | `string \| null` | First provider batch job id (batch mode only). Kept for compatibility; read `batch_ids`. |
-| `batch_ids` | `array` | Every provider batch job id the step submitted, in submission order — several when the step's requests were [split by count or bytes](attachments.md#request-limits). `[]` for realtime steps and for a batch step that submitted nothing (every row cached, skipped or over-size). Additive within v1 (#169). |
+| `batch_ids` | `array` | Every provider batch job id the step submitted, in submission order — several when the step's requests were [split by count or bytes](attachments.md#request-limits). `[]` for realtime steps and for a batch step that submitted nothing (every row cached, skipped or over-size). Additive within v1. |
 
 ### `pipeline_end` — once, always the last line
 
@@ -197,7 +197,7 @@ See the [checkpointing guide](caching.md#retrying-failed-cells) for what `retry_
 
 Everywhere a `{in, out, cache_read_tokens, cache_write_tokens, cost}` object appears (`row_complete.usage`, `step_end.usage`, `pipeline_end.cost`, `retry_end.cost`): `in` is prompt tokens, `out` is completion tokens, `cache_read_tokens` / `cache_write_tokens` are prompt-cache reads and writes, and `cost` is reserved for dollar cost. Accrue deliberately ships no model pricing data (see `compare.py`), so **current emitters always write `cost: null`** — consumers price the tokens themselves, and must tolerate a number appearing here from a future emitter.
 
-The cache counters (additive within v1, #169) are always ints, `0` when the provider reported none — never omitted, so a missing key means a log written before they existed. They are what makes a cost estimate right on a cached run: Anthropic bills 5-minute cache writes at 1.25x and reads at 0.1x the input rate. Which adapters fill them:
+The cache counters (additive within v1) are always ints, `0` when the provider reported none — never omitted, so a missing key means a log written before they existed. They are what makes a cost estimate right on a cached run: Anthropic bills 5-minute cache writes at 1.25x and reads at 0.1x the input rate. Which adapters fill them:
 
 | Adapter | `cache_read_tokens` | `cache_write_tokens` | Relation to `in` |
 |---------|---------------------|----------------------|------------------|
@@ -209,7 +209,7 @@ A custom client reports whatever its `UsageInfo` carries.
 
 ### Error objects and `retryable`
 
-`row_attempt.error` and `row_complete.error` are `{type, msg, retryable}`. `retryable` (additive within v1, #169) is accrue's verdict on whether the error is **transient** — whether sending the same request again, unchanged, could succeed. It is the `retryable` of the exception or of anything in its `__cause__` chain, which in practice is `LLMAPIError.retryable`:
+`row_attempt.error` and `row_complete.error` are `{type, msg, retryable}`. `retryable` (additive within v1) is accrue's verdict on whether the error is **transient** — whether sending the same request again, unchanged, could succeed. It is the `retryable` of the exception or of anything in its `__cause__` chain, which in practice is `LLMAPIError.retryable`:
 
 - `true` — rate limit (429), timeout (408), provider 5xx. A row whose API retries all ran out still reads `true`: its `StepError` is raised from the last API error.
 - `false` — everything else: a response truncated at `max_tokens`, a schema too complex for the provider to compile, a request over the size limit, other 4xx, a parse/validation failure that survived the self-correction retries, a function step raising. These fail the same way again until the step, its schema or the input changes.

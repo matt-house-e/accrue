@@ -21,7 +21,12 @@ export ANTHROPIC_API_KEY="sk-ant-..."  # Required for Anthropic
 export GOOGLE_API_KEY="AI..."          # Required for Google
 ```
 
-Accrue also reads from `.env` files automatically via `python-dotenv`.
+Accrue reads keys from the environment. To keep them in a `.env` file, load it at the top of your script with `python-dotenv` (installed with accrue):
+
+```python
+from dotenv import load_dotenv
+load_dotenv()
+```
 
 ## Verify
 
