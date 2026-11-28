@@ -2,6 +2,8 @@
 name: triage-issues
 description: Run a triage pass over open accrue issues — classify type and priority, apply labels that exist on the repo, ask for repro on bugs missing a minimal example, flag out-of-scope proposals, and link near-duplicates. Use when the user wants to triage, label, or sweep the accrue issue queue.
 allowed-tools: Read, Grep, Glob, Bash(gh:*)
+metadata:
+  internal: true
 ---
 
 Run a triage pass on open issues in the accrue repo.

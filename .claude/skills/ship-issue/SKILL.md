@@ -3,6 +3,8 @@ name: ship-issue
 description: Pick up an accrue GitHub issue end-to-end — read it, plan against the repo invariants, branch, code, add tests, update the public API snapshot and CHANGELOG, run ruff + pytest, and open a PR. Use when the user wants to implement, ship, or work on a specific accrue issue by number.
 argument-hint: <issue-number>
 allowed-tools: Read, Edit, Write, Grep, Glob, Bash(git:*), Bash(gh:*), Bash(ruff:*), Bash(pytest:*), Bash(python:*), Bash(pip:*), Bash(mkdocs:*), Bash(uv:*)
+metadata:
+  internal: true
 ---
 
 You are shipping issue #$ARGUMENTS in the accrue repo.

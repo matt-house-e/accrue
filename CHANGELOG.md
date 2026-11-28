@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `web_search()` runs on Anthropic, OpenAI or Google, picked from the model name, with new `max_searches`, `max_tokens` and `provider_kwargs` parameters. (#201)
 
 ### Changed
+- The `/accrue` skill is rewritten: it adjusts to the request, shows how to leave a cell empty for each field type, enriches distinct rows once, and can attach evidence to answers that will be checked. (#218)
+- The skill installs outside this repo: `/plugin install accrue --marketplace matt-house-e/accrue` in Claude Code, or `npx skills add matt-house-e/accrue --skill accrue` for any agent. (#218)
 - `web_search()` defaults to `gpt-6-luna`. (#201)
 - Grounding on Anthropic keeps the strict JSON schema. (#201)
 - A cut-off Anthropic answer with no schema is kept with a warning instead of failing the row. (#201)

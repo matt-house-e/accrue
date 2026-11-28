@@ -1,128 +1,77 @@
-# Using the Claude Code Skill
+# Using the accrue skill
 
-Accrue ships with a built-in [Claude Code](https://claude.ai/claude-code) skill that guides you through building enrichment pipelines interactively. Instead of writing pipeline code from scratch, you describe what you want and the skill designs fields, picks models, estimates costs, and writes a production-ready script.
+Accrue has an agent skill that builds pipelines for you. Describe the job to a coding agent and it designs the fields, tries them on a few rows, tells you what the full run will cost, runs it and leaves you a script you can run again.
 
-## Prerequisites
+It is written for [Claude Code](https://claude.ai/claude-code) and follows the open [Agent Skills](https://agentskills.io) format, so other agents that read `SKILL.md` files can use it too.
 
-- [Claude Code](https://claude.ai/claude-code) installed
-- Working directory is a clone of the Accrue repo (the skill lives in `.claude/skills/accrue/`)
-- An API key for your chosen provider (OpenAI, Anthropic, or Google)
+## Install the skill
 
-## Quick Start
+`pip install accrue` installs the library, not the skill. Add the skill to the project where you will do the work, in one of these ways.
 
-Open Claude Code in a project that has Accrue installed, then invoke the skill:
+**Claude Code plugin.** Inside Claude Code:
 
 ```
-> /accrue
-> I have 500 companies in accounts.csv and need to qualify them for ICP fit
+/plugin marketplace add matt-house-e/accrue
+/plugin install accrue@accrue
 ```
 
-The skill walks you through 6 phases:
-
-### Phase 1: Understand
-
-The skill reads your input data, checks columns and row count, and asks about your goal. If you're vague, it proposes an enrichment archetype (account qualification, lead research, company intelligence, etc.) and suggests fields to get the conversation moving.
-
-### Phase 2: Design Fields
-
-The most important phase. The skill proposes fields using Accrue's [field specs](../guides/field-specifications.md) (prompt, type, format, enum, examples...) and iterates with you:
-
-```
-Proposed fields for account qualification:
-
-| Field          | Type              | Notes                           |
-|----------------|-------------------|---------------------------------|
-| industry       | enum (10 + Other) | ICP segmentation                |
-| employee_count | str               | "500+" format                   |
-| icp_fit        | enum (3 levels)   | Strong Fit / Moderate / Weak    |
-| summary        | str               | One sentence, under 25 words    |
-
-Does this look right? Want to add, remove, or change anything?
-```
-
-The skill applies enrichment best practices: enums over free text, escape hatches for ambiguity, length constraints, boundary examples for classification, and null defaults where data may not exist.
-
-### Phase 3: Plan Pipeline
-
-The skill decides whether your enrichment needs one step or multiple, and recommends patterns:
-
-- **Single step** for straightforward enrichment
-- **Gate pattern** when cheap classification can filter rows before expensive research
-- **Chain pattern** when company research feeds into person research
-- **Fan-out** when independent enrichment types can run in parallel
-
-### Phase 4: Configure
-
-The skill picks settings with rationale:
-
-- **Model** -- `gpt-6-luna` or `claude-haiku-5-5` for most enrichment, cheaper/bigger models when appropriate
-- **Grounding** -- Web search for time-sensitive or niche data, skipped for classification
-- **Workers** -- Based on row count and API tier
-- **Cache & checkpoint** -- Always recommended
-- **Batch mode** -- For large datasets where latency isn't critical
-
-It references model-specific prompt cookbooks (OpenAI models are literal; Claude prefers XML) and recommends `provider_kwargs` like Anthropic adaptive thinking when relevant.
-
-### Phase 5: Present & Confirm
-
-Before writing any code, the skill presents a structured summary. The costs in it are estimates, worked out from the skill's [model and price table](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md); the figures below are illustrative:
-
-```
-## Enrichment Plan
-
-Input: accounts.csv (500 rows)
-Output: enriched_accounts.csv
-
-### Pipeline
-| Step             | Model         | Grounding | Condition              | Est. Cost |
-|------------------|---------------|-----------|------------------------|-----------|
-| classify         | gpt-6-luna    | No        | All rows               | ~$0.05    |
-| deep_research    | gpt-6.2-sol   | Web search| icp_fit == "Strong Fit"| ~$0.12    |
-
-### Configuration
-Workers: 10 | Cache: ON | Checkpoint: ON | Batch: No
-Est. total: ~$0.17 | Est. time: ~60s
-
-Any changes before I write the script?
-```
-
-### Phase 6: Hand Off
-
-The skill writes the script, suggests testing on 5-10 rows first, and gives you the run command:
+**Any agent, with the `skills` installer** (needs Node.js). From your project folder:
 
 ```bash
-python enrich.py
+npx skills add matt-house-e/accrue --skill accrue
 ```
 
-## What the Skill Knows
+It asks which agent to install for and copies the skill into that agent's skills folder (`.claude/skills/accrue/` for Claude Code).
 
-The skill has access to reference material covering:
+**By hand.** Copy the [`.claude/skills/accrue/`](https://github.com/matt-house-e/accrue/tree/main/.claude/skills/accrue) folder from the repo into your project's `.claude/skills/`, or into `~/.claude/skills/` to have it in every project.
 
-- **[API surface](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/api.md)** -- Every Pipeline, LLMStep, FunctionStep, and Config parameter
-- **[Prompt cookbook](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/prompts.md)** -- Model-specific prompt guidance, enrichment templates, anti-patterns
-- **[Provider details](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md)** -- Model comparison, cost tables, provider_kwargs, grounding behavior
-- **[Pipeline patterns](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/patterns.md)** -- Gate, fan-out, chain, conditional, batch, incremental enrichment
+The skill tracks the `main` branch, so it can describe a feature a few days before that feature reaches PyPI. It checks the installed package first and trusts that over its own notes. If the two disagree, upgrade with `pip install -U accrue`.
 
-## Example Session
+You also need an API key for the provider you will use, set in your environment: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GOOGLE_API_KEY`.
+
+## Use it
+
+Say what you have and what you want. The more specific the request, the fewer questions it asks:
 
 ```
-> /accrue
-
-> I have a CSV of 200 SaaS companies with name and website.
-> I need to figure out which ones are a good fit for our developer tools product.
-
-The skill will:
-1. Read your CSV, note it has 200 rows with company_name and website columns
-2. Propose an "account qualification" field set (industry, size, tech signals, ICP fit)
-3. Recommend a 2-step gate pattern: cheap classifier → detailed research on strong fits
-4. Pick gpt-6.2-sol with grounding for the research step
-5. Present a cost estimate (~$0.30) and configuration summary
-6. Write enrich.py with caching enabled, suggest testing on 10 rows first
+> /accrue I have 5,000 supplier listings in listings.csv. Pull out category, unit price,
+  warranty and fire rating. Try it on 5 rows and show me the cost, then run the rest.
 ```
+
+You don't have to type `/accrue`. Claude Code loads the skill by itself when a request looks like an enrichment job. Installed as a plugin, the full name is `/accrue:accrue`.
+
+## What it does
+
+The skill works through these steps, skipping any your request already settles.
+
+1. **Looks at the data.** It reads the columns and a few rows, and tells you about anything that changes the job: empty rows, duplicates, or many rows sharing the same thing to look up. Where rows repeat, it enriches each distinct input once and joins the answers back, so you don't pay for the same call twice. It sends the model only the columns it needs.
+2. **Designs the fields.** It proposes the output columns as a table: what each means, the allowed values, and what happens when the answer isn't in the data. This is the step worth your attention. Change anything that doesn't match how you would decide a case yourself.
+3. **Shapes the pipeline.** Usually one step. It adds steps when a cheap check can rule rows out before an expensive one, when later fields depend on earlier ones, or when only some fields need web search.
+4. **Picks a model and settings.** It starts with the cheapest model that suits the job and says why. Prices come from the skill's [model and price table](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md), which is re-checked monthly.
+5. **Tries a few rows.** It runs [`plan()`](../guides/plan-mode.md) on a handful of rows, which makes real, paid calls for those rows only. Then it shows you the answers next to their inputs and an estimated cost for the full run. It tells you before spending anything.
+6. **Runs the rest**, once you have seen the sample and the cost. It runs the script for you, or hands you the command if you would rather run it yourself.
+7. **Checks the results.** It counts failed rows and retries them, reads the [run report](../guides/report.md) for signs a prompt is off, and tells you which rows deserve a second look.
+
+You end up with the output file, and an `enrich.py` in your project that holds the whole job: fields, prompts and steps. Keep it in git. Running it again next month costs only the new rows.
+
+## When the answers have to be checked
+
+Tell the skill if someone will review or sign off the results. It will then ask the model for the sentence each answer came from, leave a cell empty when the source doesn't say, and can run the job two or three times and list the cells where the runs disagree ([merging repeated runs](../guides/merge-runs.md)). That list is your review queue.
 
 ## Tips
 
-- **Be specific about your goal.** "Qualify for ICP fit" gets better results than "enrich this data."
-- **Iterate on fields.** The first proposal is a starting point. Add domain-specific categories, adjust enums, tighten prompts.
-- **Test first.** The skill always suggests running on a small subset before the full dataset.
-- **Re-run cheaply.** With caching enabled, re-running after a crash or prompt tweak only processes new/changed rows.
+- **Say what the output is for.** "Tag these so I can count complaints by topic each week" gets better fields than "categorise this".
+- **Say what should happen when the answer isn't there.** A blank is usually what you want. The skill sets that up, but it needs to know that a guess is not acceptable.
+- **Look hard at the sample.** A wrong field definition costs pennies to fix on five rows.
+- **Confidential data.** The rows are sent to the model provider. The skill will say so before the first call. Tell it early if the data is sensitive.
+
+## What the skill reads
+
+The skill is a set of Markdown files in the repo. Read them if you want to know what the agent has been told:
+
+- [SKILL.md](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/SKILL.md): the workflow
+- [API reference](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/api.md): signatures and result objects
+- [Pipeline patterns](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/patterns.md): gates, documents, web search, batch, enrich once and join back, checkable answers
+- [Providers](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md): models, prices, web search, data handling, the cost formula
+- [Prompts](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/prompts.md): how to write field prompts
+- [Troubleshooting](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/troubleshooting.md): install, proxy and run errors

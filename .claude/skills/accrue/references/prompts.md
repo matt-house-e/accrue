@@ -1,179 +1,107 @@
-# Prompt Cookbook for Enrichment
+# Writing prompts for accrue
 
-## The S.P.I.C.E. Framework (adapted for Accrue)
+Read this when the sample answers are off, or before writing a `system_prompt_header`.
 
-Structure enrichment prompts with these components:
+## What accrue already sends
 
-1. **Specifics** — What exact output you want (field names, formats, constraints)
-2. **Persona** — Role context via `system_prompt_header` ("You are a B2B sales analyst...")
-3. **Instructions** — Step-by-step extraction rules, decision criteria, fallback behavior
-4. **Context** — Row data, added automatically: every column goes into a `<row_data>` block of the user message, and outputs of `depends_on` steps follow it. There are no `{column}` placeholders; refer to columns by name in plain words ("the company in the `name` column")
-5. **Examples** — Few-shot via `examples` and `bad_examples` in field specs
+You write field specs. Accrue builds the prompt around them, so don't repeat what it already says. For each row the model gets:
 
-In Accrue, most of this is handled by the field spec system. The LLM receives a generated prompt containing all field definitions. Use `system_prompt_header` for additional context. It is the same for every row, which is what lets providers cache the system prompt; row-specific instructions belong in the field prompts. To see the exact prompt a step sends, run `pipeline.plan(...)` and read `plan.steps[i].system_prompt`.
+- **System message, the same for every row** (which is what lets providers cache it): a role line ("You are a structured data enrichment engine..."), your `system_prompt_header` under a `# Context` heading, a key to the spec fields in use, output rules, and every field spec inside `<field_specifications>`.
+- **User message, different per row**: the whole row as JSON inside `<row_data>`, the outputs of `depends_on` steps inside `<prior_results>`, and a one-line reminder of the keys to return.
 
-## Model-Specific Guidance
+Three consequences:
 
-### OpenAI (`gpt-6-luna`, accrue's default, and other GPT models)
+- There are no `{column}` placeholders. Refer to columns by name in plain words ("the complaint in `customer_message`").
+- The output rules include "Always attempt to determine a value using the row data, prior results, and your general knowledge." That suits research and is wrong for extraction. For extraction, say so in the header: "Use only the text in the row. Do not use outside knowledge."
+- JSON formatting, key names and enum matching are already covered. Spend your words on what the fields mean.
 
-OpenAI's models follow instructions literally. Adapt accordingly:
+To read the exact prompt, look at `plan.steps[i].system_prompt` after a `plan()`.
 
-- **Be explicit.** Don't rely on implicit understanding.
-- **Reasoning is built in** on `gpt-5.x`/`gpt-6.x` (including `gpt-6-luna`): don't ask for chain-of-thought in the prompt, it only adds output tokens. For simple classification, `provider_kwargs={"reasoning": {"effort": "low"}}` cuts reasoning tokens. The old `gpt-4.1` models (shutting down 2027-01-14) have no built-in reasoning: prompt for it if needed.
-- **Sandwich method.** Place critical instructions at BOTH the beginning and end of long context.
-- **Markdown/XML > JSON** for document structure in prompts. JSON performs "particularly poorly" for long-context tasks.
-- **Use the tools API** exclusively for function calling — don't inject tool descriptions into prompts.
-- **Structured outputs work natively** via `json_schema` with `strict: true`. Accrue handles this automatically.
+## The header: context the model can't guess
 
-**Good OpenAI enrichment prompt style:**
+`system_prompt_header` is for what is true of the whole job: who the output is for, what the rows are, the definitions and thresholds that several fields share. Keep it identical for every row; anything row-specific belongs in the data.
+
 ```python
-system_prompt_header="""You are a B2B company analyst. For each company, extract structured data.
-
-RULES:
-- If data is unavailable, return null — never guess
-- Employee counts should be estimates with + suffix (e.g., "500+")
-- Industry must be one of the enum values provided
-- Summary must be exactly one sentence, under 30 words
-
-IMPORTANT: Return null for any field where you lack confidence."""
+system_prompt_header="""The rows are support tickets from a UK broadband provider. The tags feed a weekly
+report on what customers contact us about, so two people reading the same ticket should pick the same tag.
+Use only the ticket text. If a ticket covers two topics, choose the one the customer wants fixed."""
 ```
 
-### Claude (Anthropic)
+Say why a rule exists, as above ("so two people reading the same ticket should pick the same tag"). Current models follow a reason better than a bare rule, and capitals or "IMPORTANT" make them over-apply it. This holds for Claude, GPT and Gemini models alike; there is no need for a different style per provider. Light structure (a short list, or XML-style tags around a block of definitions) helps when the header is long.
 
-- **XML tags preferred.** Claude responds well to `<instructions>`, `<context>`, `<output_format>` tags.
-- **Less repetition needed.** Claude follows complex instructions well without sandwiching.
-- **System prompt for persona.** Claude uses system prompt role-setting effectively.
-- **Claude 5.x thinks before answering** by default. Don't ask for step-by-step reasoning in a field; it costs output tokens twice. Steer depth with `effort` instead (see providers.md).
-- **Prompt caching is automatic** in Accrue: the system message gets `cache_control`.
+`system_prompt=` replaces accrue's generated instructions altogether. Then you must ask for JSON with the field names yourself. It is rarely needed.
 
-**Good Claude enrichment prompt style:**
+## Field prompts
+
+- **Define the edges.** Most disagreement is on boundary cases, so put the rule there: "Enterprise = over 1,000 employees or over $100M revenue. If only one is known, use it."
+- **Enums: describe each member when the names alone are ambiguous**, and include one for "none of these" or "not stated".
+- **`examples`** show the form you want (`["5 years", "Lifetime frame, 1 year locks"]`). Two or three varied ones are enough; the model copies their style closely.
+- **`bad_examples`** rule out a style you have seen go wrong (`["a lot", "large company"]`). Don't list the phrases you want for missing data there.
+- **`format`** for dates and codes: `"YYYY-MM-DD"`.
+- **Length**: "one sentence, under 25 words". Long free text costs output tokens on every row.
+- **Don't ask the model to reason step by step in a field.** Reasoning models already do it before answering, so it is paid for twice. A short `*_reason` field (one sentence) is fine when a person will read it.
+
+## Missing answers
+
+The generated schema requires a value for every field, so "return null" in a prompt does nothing for an enum, number, boolean or date. Use the routes in SKILL.md ("When the answer isn't there"): an enum member, a refusal phrase plus `"default": None` for free text, or a custom `schema=` with `X | None`.
+
+For free text, the phrases accrue recognises and replaces with the `default` are: `unknown`, `n/a`, `not available`, `not specified`, `not applicable`, `unable to determine`, `cannot determine`, `insufficient data`, `not enough information`, `no data`, `no information`, `data not available`, `information not available`, and an empty string. Ask for one of them by name:
+
 ```python
-system_prompt_header="""<role>B2B company analyst</role>
-
-<instructions>
-Extract structured company data. Follow these rules:
-- Return null when data is genuinely unavailable
-- Employee counts: estimates with + suffix (e.g., "500+")
-- Summary: exactly one sentence, under 30 words
-</instructions>"""
+"warranty": {
+    "prompt": "Warranty as stated, e.g. '5 years'. Write `not specified` if the listing says nothing about it.",
+    "examples": ["5 years", "Lifetime frame, 1 year locks"],
+    "default": None,
+}
 ```
 
-### Gemini (Google)
+## Worked examples
 
-- Follows OpenAI-style prompting conventions
-- Strong at grounding with Google Search
-- Use clear, direct instructions
-
-## Enrichment Prompt Templates
-
-### Account Qualification
+Classification:
 
 ```python
-LLMStep("qualify",
-    system_prompt_header="You are qualifying B2B SaaS accounts for sales outreach. Be concise and factual.",
+LLMStep("tag",
+    system_prompt_header="Tickets from a UK broadband provider. Use only the ticket text.",
     fields={
-        "industry": {
-            "prompt": "Primary industry category for this company",
-            "enum": ["Fintech", "Developer Tools", "Cybersecurity", "Data & Analytics",
-                     "Cloud Infrastructure", "HR Tech", "Sales & Marketing", "Healthcare",
-                     "E-commerce", "Other"],
+        "topic": {
+            "prompt": "What the customer wants dealt with. If two apply, the one they want fixed.",
+            "enum": ["Billing", "Connection fault", "Engineer visit", "Cancellation", "Account access", "Other"],
         },
-        "employee_count": {
-            "prompt": "Estimated total employee count. Use format like '500+' or '5000+'",
-            "examples": ["150+", "2000+", "50000+"],
-            "bad_examples": ["a lot", "large company", "unknown"],
-            "default": None,
-        },
-        "icp_fit": {
-            "prompt": "How well does this company fit as a B2B SaaS prospect? Strong Fit = enterprise with >500 employees in tech. Moderate = mid-market or adjacent industry. Weak = SMB, consumer, or no tech buying signals.",
-            "enum": ["Strong Fit", "Moderate Fit", "Weak Fit"],
-        },
-        "summary": {
-            "prompt": "One-sentence company summary for a sales team. Under 25 words.",
-            "examples": ["Enterprise cloud security platform serving Fortune 500 companies"],
-            "bad_examples": ["Stripe is a company that does payments and stuff"],
+        "urgency": {
+            "prompt": "High = no service, a repeat contact about the same problem, or a threat to leave. "
+                      "Low = a question or a thank-you. Medium = everything else.",
+            "enum": ["High", "Medium", "Low"],
         },
     },
     model="gpt-6-luna",
 )
 ```
 
-### Lead Research
+Scoring with a reason:
 
 ```python
-LLMStep("research_lead",
-    system_prompt_header="You are researching sales leads. Extract role and relevance data.",
+LLMStep("qualify",
+    system_prompt_header="We sell fleet-management software to logistics and freight firms running 50 or more vehicles.",
     fields={
-        "role_relevance": {
-            "prompt": "Is this person relevant to a B2B software sale? Decision Maker = budget authority. Influencer = technical evaluator. End User = daily user. Not Relevant = wrong department or role.",
-            "enum": ["Decision Maker", "Influencer", "End User", "Not Relevant"],
+        "icp_fit": {
+            "prompt": "Strong = logistics or freight operator likely to run 50+ vehicles. "
+                      "Possible = runs vehicles but size or sector is unclear. Weak = anything else. "
+                      "Unknown = the name and domain say nothing about what the company does.",
+            "enum": ["Strong", "Possible", "Weak", "Unknown"],
         },
-        "seniority": {
-            "prompt": "Seniority level based on job title",
-            "enum": ["C-Suite", "VP", "Director", "Manager", "IC", "Unknown"],
-        },
-        "personalization_hook": {
-            "prompt": "One specific, non-generic thing about this person that could start a conversation. Reference their work, background, or company. Under 20 words.",
-            "examples": ["Led the migration from on-prem to AWS at their previous company"],
-            "bad_examples": ["They work in tech", "Experienced professional"],
-            "default": None,
-        },
+        "icp_reason": "One sentence naming the evidence for the rating.",
     },
+    model="gpt-6-luna",
 )
 ```
 
-### Classification / Tagging
+## When answers are wrong
 
-```python
-LLMStep("classify",
-    system_prompt_header="Classify each record into categories. Be consistent — same input should always produce same output.",
-    fields={
-        "category": {
-            "prompt": "Primary content category",
-            "enum": ["Product Update", "Thought Leadership", "Case Study", "Tutorial", "News", "Other"],
-        },
-        "sentiment": {
-            "prompt": "Overall sentiment of the content",
-            "enum": ["Positive", "Neutral", "Negative"],
-        },
-        "relevance_score": {
-            "prompt": "How relevant is this to our product (1-5). 5 = directly about our space. 1 = unrelated.",
-            "type": "Number",
-        },
-    },
-    model="gpt-6-luna",  # Simple classification = cheapest model
-)
-```
-
-### Content Extraction
-
-```python
-LLMStep("extract",
-    system_prompt_header="""Extract structured data from the provided text.
-Rules: Only extract information explicitly stated. Never infer or guess.
-If a field is not mentioned in the text, return null.""",
-    fields={
-        "company_name": {"prompt": "Company name mentioned in text", "default": None},
-        "deal_size": {"prompt": "Dollar amount of deal/contract", "format": "$X.XM", "default": None},
-        "key_people": {"prompt": "Names and titles of people mentioned", "type": "List[String]"},
-    },
-)
-```
-
-## Prompt Anti-Patterns
-
-| Anti-Pattern | Problem | Fix |
-|-------------|---------|-----|
-| "Tell me about this company" | Too vague, LLM rambles | Specific field prompts with length constraints |
-| No fallback instruction | LLM hallucinates when unsure | Add `default: None` and "return null if unavailable" |
-| Ambiguous enum categories | Inconsistent classification | Add decision rules with boundary examples |
-| 20+ fields in one step | Instruction neglect / contextual drift | Split into focused steps |
-| "Be creative" in enrichment | Inconsistent outputs | Lower temperature, constrain format |
-| No examples | LLM guesses at desired format | Add 2-3 examples and bad_examples |
-
-## When to Use system_prompt vs system_prompt_header
-
-- **`system_prompt_header`** (recommended): Adds context to the auto-generated prompt. Field specs still format automatically. Use for persona, rules, and domain knowledge.
-- **`system_prompt`**: Fully replaces the auto-generated prompt. You must instruct the LLM to return JSON with field names. Use only when the auto-generated prompt doesn't fit your needs.
-
-Most enrichment should use `system_prompt_header`. Only reach for `system_prompt` when you need full control.
+| What you see | Likely cause | Fix |
+|--------------|--------------|-----|
+| One enum value on nearly every row | Members overlap, or the rule is missing | Define each member; add boundary cases |
+| Plausible values where the data has none | No way to say "not stated" | Add the missing-answer route for that field type |
+| Facts that aren't in the row | The "general knowledge" default | "Use only the text in the row" in the header |
+| The same input tagged differently across runs | The case is ambiguous | Tighten the rule, or vote with `merge_runs` |
+| Later fields ignored or sloppy | Too many unrelated fields in one step | Split into steps by concern |
+| Rows failing with a "truncated at max_tokens" error | Reasoning used the budget | Raise `max_tokens`, lower effort (providers.md) |
