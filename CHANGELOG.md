@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-28
+
+PDF attachments work on OpenAI and Gemini as well as Anthropic, and the prompt is easier to control: `outside_knowledge=False` keeps a step to what it is given, the default wording no longer pushes the model to fill gaps, and a new guide shows the prompt in full.
+
 ### Behaviour changes
 - OpenAI and Gemini requests over 50 MB, counted base64-encoded, fail their row before sending. Set the client's `max_request_bytes` to change it. (#179)
 - A Gemini JSON response cut off at `max_tokens` fails the row with an error saying so, instead of being retried. (#179)

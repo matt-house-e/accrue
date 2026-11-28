@@ -18,14 +18,14 @@ The steps below are the usual order, not a checklist. Skip what the request alre
 
 ## The installed package is the source of truth
 
-This file describes accrue 1.8. Signatures change between releases, so check before writing code, and trust `help()` over anything written here:
+This file describes accrue 1.9. Signatures change between releases, so check before writing code, and trust `help()` over anything written here:
 
 ```bash
 python -c "import accrue; print(accrue.__version__); print(sorted(accrue.__all__))"
 python -c "import accrue; help(accrue.LLMStep)"   # likewise Pipeline.run, Pipeline.plan, EnrichmentConfig
 ```
 
-If accrue is missing or older than 1.8, install it with the extra for the provider in use: `pip install -U accrue` (OpenAI), `"accrue[anthropic]"` (Claude), `"accrue[google]"` (Gemini). Python 3.10+.
+If accrue is missing or older than 1.9, install it with the extra for the provider in use: `pip install -U accrue` (OpenAI), `"accrue[anthropic]"` (Claude), `"accrue[google]"` (Gemini). Python 3.10+.
 
 The provider follows the model name, and so does the API key: `claude-*` needs `ANTHROPIC_API_KEY`, `gemini-*` needs `GOOGLE_API_KEY`, anything else needs `OPENAI_API_KEY`. Choose a model the user has a key for. Accrue does not load `.env` itself, so a script that relies on one starts with `from dotenv import load_dotenv; load_dotenv()`. If no key is set, stop and say which variable to set. Don't ask for the key in chat: it would end up in the transcript.
 
