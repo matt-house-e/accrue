@@ -39,6 +39,7 @@ Don't build them, and don't leave them open to dilute the roadmap.
 pytest                          # Run all tests — tests/integration excluded via norecursedirs
 pytest tests/integration/       # Integration tests, opt-in only
 pytest -x -q                    # Fast fail
+pytest --cov --cov-report=term --cov-report=html   # Coverage (HTML in htmlcov/; CI uploads it from the ubuntu 3.13 leg)
 python -m tests.test_public_api --update   # Regenerate the public API snapshot
 python -m build                 # Build package
 pip install -e ".[dev]"         # Dev install

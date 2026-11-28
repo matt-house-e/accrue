@@ -9,8 +9,12 @@ LLM.  The default (``metadata``) tier and the ``prompts`` tier are both checked.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -23,6 +27,8 @@ from accrue import (
     read_prompt_ref,
 )
 from accrue.core.runlog import SCHEMA_VERSION, prompt_sidecar_path
+from accrue.schemas.base import UsageInfo
+from accrue.steps.providers.base import LLMAPIError, LLMResponse
 from tests.fixtures.generate_captured_fixture import (
     PLANTED_SECRET,
     _ScriptedClient,
@@ -239,6 +245,7 @@ class TestCaptureTiers:
                 capture="bogus",
             )
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX-only chmod")
     def test_sidecar_created_owner_only(self, tmp_path):
         import os
         import stat
@@ -381,3 +388,67 @@ class TestHelpers:
         )
         body = read_prompt_ref(SIDECAR, **rec["prompt_ref"])
         assert "messages" in body
+
+
+# ---------------------------------------------------------------------------
+# Concurrency: prompt_ref offsets under max_workers > 1 (#137)
+# ---------------------------------------------------------------------------
+
+
+class _InterleavingClient:
+    """Fake client that yields mid-call so concurrent rows interleave.
+
+    Rows whose index is divisible by 3 hit one rate limit first and rows
+    divisible by 5 return one unparseable reply, so the run mixes api and
+    parse attempts across workers — the case the sidecar's byte offsets
+    have to survive.
+    """
+
+    def __init__(self) -> None:
+        self._counts: dict[str, int] = {}
+
+    async def complete(self, messages: list[dict[str, Any]], model: str, **_: Any) -> LLMResponse:
+        company = re.search(r"co\d{3}", messages[1]["content"]).group(0)
+        n = self._counts.get(company, 0)
+        self._counts[company] = n + 1
+        idx = int(company[2:])
+        # Different delays per row force a non-sequential completion order.
+        await asyncio.sleep(0.001 * ((idx * 7) % 5))
+        if n == 0 and idx % 3 == 0:
+            raise LLMAPIError("rate limited", status_code=429, retry_after=0.0, is_rate_limit=True)
+        usage = UsageInfo(prompt_tokens=5, completion_tokens=2, total_tokens=7, model="fake")
+        if n == 0 and idx % 5 == 0:
+            return LLMResponse(content="not json", usage=usage)
+        return LLMResponse(content=json.dumps({"grade": company}), usage=usage)
+
+
+class TestCaptureConcurrency:
+    def test_every_prompt_ref_resolves_at_max_workers_8(self, tmp_path):
+        rows = [{"company": f"co{i:03d}"} for i in range(40)]
+        pipeline = Pipeline(
+            [
+                LLMStep(
+                    name="classify",
+                    fields={"grade": "Echo the company name"},
+                    client=_InterleavingClient(),
+                    max_retries=2,
+                    cache=False,
+                )
+            ]
+        )
+        log = tmp_path / "run.jsonl"
+        pipeline.run(rows, config=_quiet_config(max_workers=8), run_log=str(log), capture="prompts")
+        sidecar = prompt_sidecar_path(log)
+        attempts = [r for r in _load(log) if r["type"] == "row_attempt"]
+        refs = [a for a in attempts if a["prompt_ref"] is not None]
+        # One ref per sidecar line, more refs than rows (retries happened).
+        assert len(refs) == len(_load(sidecar))
+        assert len(refs) > len(rows)
+        offsets = sorted(a["prompt_ref"]["off"] for a in refs)
+        assert len(set(offsets)) == len(offsets)
+        for a in refs:
+            body = read_prompt_ref(sidecar, **a["prompt_ref"])
+            # The body belongs to the row the record names, not a neighbour's.
+            assert rows[a["row"]]["company"] in body["messages"][1]["content"]
+        # Sidecar is LF-only on every platform: offsets are exact bytes.
+        assert b"\r" not in sidecar.read_bytes()

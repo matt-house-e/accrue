@@ -371,7 +371,7 @@ class TestPipelineResultReport:
         target = tmp_path / "run.html"
         out = r.report(output_format="html", path=str(target))
         assert target.exists()
-        assert target.read_text() == out
+        assert target.read_text(encoding="utf-8") == out
 
     def test_disable_silences_heuristic(self):
         df = pd.DataFrame({"category": ["X"] * 100})
