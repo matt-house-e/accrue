@@ -456,7 +456,7 @@ class JsonlRunLogger:
                 # Run logs carry row values and error text; keep them
                 # owner-only rather than inheriting the 0644 umask default.
                 fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-                self._fh = os.fdopen(fd, "a", encoding="utf-8")
+                self._fh = os.fdopen(fd, "a", encoding="utf-8", newline="")
                 try:
                     os.chmod(self.path, 0o600)
                 except (OSError, NotImplementedError):  # pragma: no cover — platform-dependent
@@ -485,7 +485,9 @@ class JsonlRunLogger:
                 if self._sidecar_path.exists():
                     self._sidecar_bytes = self._sidecar_path.stat().st_size
                 fd = os.open(self._sidecar_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-                self._sidecar_fh = os.fdopen(fd, "a", encoding="utf-8")
+                # newline="": no LF -> CRLF translation on Windows, so the
+                # byte offsets below match what lands on disk (#137).
+                self._sidecar_fh = os.fdopen(fd, "a", encoding="utf-8", newline="")
                 try:
                     os.chmod(self._sidecar_path, 0o600)
                 except (OSError, NotImplementedError):  # pragma: no cover — platform-dependent
