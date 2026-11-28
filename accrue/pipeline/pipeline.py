@@ -1779,6 +1779,7 @@ class Pipeline:
         rows_skipped = 0
         # Grounded rows whose response said whether a search ran, and those
         # where it said none did.
+        grounded = getattr(step, "_grounding_config", None) is not None
         search_known = 0
         unsearched_rows: list[int] = []
         step_cache_enabled = cache_manager is not None and getattr(step, "cache", True)
@@ -1934,7 +1935,9 @@ class Pipeline:
                 results[idx] = result_or_none.values
                 if result_or_none.usage:
                     usage_list.append(result_or_none.usage)
-                searched = result_or_none.metadata.get("searched")
+                # Only grounded steps: a custom step's result may have no metadata.
+                metadata = getattr(result_or_none, "metadata", None) if grounded else None
+                searched = (metadata or {}).get("searched")
                 if isinstance(searched, bool):
                     search_known += 1
                     if not searched:
@@ -2054,7 +2057,7 @@ class Pipeline:
 
         step_values[step.name] = results
 
-        if unsearched_rows and getattr(step, "_grounding_config", None) is not None:
+        if unsearched_rows:
             unsearched_rows.sort()
             shown = ", ".join(map(str, unsearched_rows[:10]))
             logger.warning(

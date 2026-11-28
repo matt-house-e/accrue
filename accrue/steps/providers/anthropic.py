@@ -17,7 +17,7 @@ from typing import Any
 from ...core.exceptions import StepError
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
-from .base import BatchRequest, BatchResult, LLMAPIError, LLMResponse, is_json
+from .base import BatchRequest, BatchResult, LLMAPIError, LLMResponse, is_json, replaces_tools
 
 logger = logging.getLogger(__name__)
 
@@ -385,8 +385,7 @@ class AnthropicClient:
         result = LLMResponse(
             content=content, usage=_sum_usage(responses, model), citations=citations
         )
-        # With tools replaced through provider_kwargs we can't say what was sent.
-        if anthropic_tools and "tools" not in (provider_kwargs or {}):
+        if anthropic_tools and not replaces_tools(provider_kwargs):
             result._searched = _search_ran(responses)
         return result
 
