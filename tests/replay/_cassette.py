@@ -199,8 +199,9 @@ class Difference:
 def wording_diff(recorded: Any, sent: Any) -> list[str]:
     """The lines that differ between two prompt texts, or how their sizes changed."""
     if isinstance(recorded, str) and isinstance(sent, str):
-        lines = difflib.ndiff(recorded.split("\n"), sent.split("\n"))
-        return [line for line in lines if line.startswith(("- ", "+ "))]
+        diff = difflib.unified_diff(recorded.split("\n"), sent.split("\n"), n=0, lineterm="")
+        changed = list(diff)[2:]  # without the file header
+        return [f"{line[0]} {line[1:]}" for line in changed if line[0] in "-+"]
     sizes = [
         v["bytes"] if isinstance(v, dict) else len(v.encode("utf-8")) for v in (recorded, sent)
     ]
