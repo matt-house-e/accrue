@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LLMStep` with list-form `fields` names those fields in the prompt as the keys to return. The prompt used to list no keys at all. Cached results are kept: run `pipeline.clear_cache(step=...)` to redo rows answered with the old prompt. (#216)
 
 ### Changed
+- Grounded Gemini steps can return no sources; the web search guide explains. (#221)
 - The `/accrue` skill is rewritten: it adjusts to the request, shows how to leave a cell empty for each field type, enriches distinct rows once, and can attach evidence to answers that will be checked. (#218)
 - The skill installs outside this repo: `/plugin install accrue --marketplace matt-house-e/accrue` in Claude Code, or `npx skills add matt-house-e/accrue --skill accrue` for any agent. (#218)
 

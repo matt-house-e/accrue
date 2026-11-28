@@ -33,8 +33,10 @@ class GoogleClient:
 
     Supports the ``google_search`` grounding tool.  When grounding is active,
     structured outputs (``response_json_schema``) are not sent: Gemini 2.x
-    rejects the combination, and Google's support on Gemini 3+ is a preview
-    not yet checked with a live call.  The request falls back to JSON mode.
+    rejects the combination, and on Gemini 3 (a preview there) live calls
+    returned valid JSON with no grounding metadata, so no sign of a search.
+    The request falls back to JSON mode, where Gemini 3 can also answer
+    without searching and return no sources.
     """
 
     def __init__(

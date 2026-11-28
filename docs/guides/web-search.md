@@ -1,6 +1,6 @@
 # Web Search
 
-Use `grounding=True` on an `LLMStep` when a field needs live data. The provider searches the web and answers in the same call, and the cited sources come back in a `sources` field.
+Use `grounding=True` on an `LLMStep` when a field needs live data. The provider searches the web and answers in the same call, and any sources the provider returns come back in a `sources` field.
 
 For larger runs, `web_search()` splits the work into two steps: search first, then analyse. That costs one extra step, and in return the analysis step can use batch pricing and the research is cached on its own.
 
@@ -64,6 +64,10 @@ Options a provider doesn't support are ignored, with a warning in the log.
 | Strict JSON schema | Yes | Yes | No (JSON mode) |
 
 Anthropic takes `allowed_domains` or `blocked_domains`, not both: accrue fails the row (or `web_search()` at construction) rather than send a request the API rejects. OpenAI takes up to 100 of each.
+
+### Sources on Gemini
+
+Gemini decides for itself whether to search. In live checks on `gemini-3.1-flash-lite`, grounded steps returned JSON with the right types but no grounding metadata, so `sources` was missing and nothing showed that a search had run. Sending a strict schema didn't change that, which is why accrue still uses JSON mode. Check `row.get("sources")` (or your own `sources_field`) before relying on a grounded Gemini step; the key is absent when there are none. `web_search()` on the same model did return sources.
 
 ### Long searches on Anthropic
 
