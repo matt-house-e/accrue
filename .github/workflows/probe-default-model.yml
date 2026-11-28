@@ -1,0 +1,20 @@
+name: Probe default model (temporary, do not merge)
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  probe:
+    if: github.head_ref == 'probe/default-model'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: Probe
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: python .github/scripts/probe_default_model.py
