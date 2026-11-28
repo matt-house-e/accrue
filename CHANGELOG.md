@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Switching `structured_outputs` re-runs a step that uses the generated prompt. The cache used to return the old answer. (#236)
-- Grounded OpenAI steps no longer fail when a reasoning item has no content (or annotations are null), and an unrelated `TypeError` from a client is no longer reported as a client without `tools` support. (#246)
+- Grounded OpenAI steps no longer fail when a reasoning item has no content (or annotations are null), and an unrelated `TypeError` from a client is no longer reported as a client without `tools` support. (#247)
 
 ### Added
 - `attachments=` sends PDFs on OpenAI (realtime and batch) and Gemini, as well as Anthropic. Non-PDFs, gateways and text-only models fail the row before any call. (#179)
