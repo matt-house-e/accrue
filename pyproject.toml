@@ -53,6 +53,10 @@ dev = [
     "pre-commit>=4.0",
     "ipykernel>=6.0",
 ]
+# Docs site tooling (mkdocs.yml). Kept out of base deps and `all`: only needed to
+# build https://matt-house-e.github.io/accrue/ locally or in .github/workflows/docs.yml.
+# mkdocs>=1.6 is needed for the `validation.anchors` key in mkdocs.yml.
+docs = ["mkdocs>=1.6", "mkdocs-material>=9.5,<10"]
 all = [
     "accrue[anthropic]",
     "accrue[google]",
@@ -63,7 +67,7 @@ all = [
 "Homepage" = "https://github.com/matt-house-e/accrue"
 "Bug Reports" = "https://github.com/matt-house-e/accrue/issues"
 "Source" = "https://github.com/matt-house-e/accrue"
-"Documentation" = "https://github.com/matt-house-e/accrue#readme"
+"Documentation" = "https://matt-house-e.github.io/accrue/"
 
 [tool.hatch.build.targets.wheel]
 packages = ["accrue"]

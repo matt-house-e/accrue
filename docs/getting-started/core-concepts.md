@@ -20,7 +20,7 @@ This design keeps API calls batched and makes caching straightforward.
 
 ## Field Specifications
 
-Fields are the core abstraction. Each field spec supports up to 7 keys: `prompt`, `type`, `format`, `enum`, `examples`, `bad_examples`, and `default`. Accrue uses these specs to generate system prompts automatically, enable structured outputs where the provider supports them, and validate responses with Pydantic. See the [field spec guide](../guides/) for details.
+Fields are the core abstraction. Each field spec supports up to 7 keys: `prompt`, `type`, `format`, `enum`, `examples`, `bad_examples`, and `default`. Accrue uses these specs to generate system prompts automatically, enable structured outputs where the provider supports them, and validate responses with Pydantic. See the [field spec guide](../guides/field-specifications.md) for details.
 
 ## Internal Fields
 

@@ -78,4 +78,4 @@ result = pipeline.run(data)  # caching is on by default
 
 - [Claude Code Skill](claude-code-skill.md) -- let `/accrue` build your pipeline interactively
 - [Core Concepts](core-concepts.md) -- understand the execution model
-- [Guides](../guides/) -- field specs, providers, conditional steps, batch API
+- [Guides](../guides/field-specifications.md) -- field specs, providers, conditional steps, batch API

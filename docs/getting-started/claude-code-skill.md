@@ -98,10 +98,10 @@ python enrich.py
 
 The skill has access to reference material covering:
 
-- **[API surface](../../.claude/skills/accrue/references/api.md)** -- Every Pipeline, LLMStep, FunctionStep, and Config parameter
-- **[Prompt cookbook](../../.claude/skills/accrue/references/prompts.md)** -- Model-specific prompt guidance, enrichment templates, anti-patterns
-- **[Provider details](../../.claude/skills/accrue/references/providers.md)** -- Model comparison, cost tables, provider_kwargs, grounding behavior
-- **[Pipeline patterns](../../.claude/skills/accrue/references/patterns.md)** -- Gate, fan-out, chain, conditional, batch, incremental enrichment
+- **[API surface](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/api.md)** -- Every Pipeline, LLMStep, FunctionStep, and Config parameter
+- **[Prompt cookbook](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/prompts.md)** -- Model-specific prompt guidance, enrichment templates, anti-patterns
+- **[Provider details](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md)** -- Model comparison, cost tables, provider_kwargs, grounding behavior
+- **[Pipeline patterns](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/patterns.md)** -- Gate, fan-out, chain, conditional, batch, incremental enrichment
 
 ## Example Session
 
