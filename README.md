@@ -175,6 +175,26 @@ pipeline = Pipeline([
 result = pipeline.run(companies_df)
 ```
 
+## Changing the prompt
+
+Accrue writes the prompt from your field specs, and you can read and change all of it.
+
+```python
+step = LLMStep("extract",
+    fields={...},
+    system_prompt_header="Listings come from UK office-furniture suppliers.",  # add context about the job
+    outside_knowledge=False,   # extraction: answer only from the row, never from memory
+)
+
+print(step.row_independent_system())   # the exact prompt, without calling a model
+```
+
+- `system_prompt_header` adds your context to the generated prompt. Most jobs need only this.
+- `outside_knowledge=False` is for reading values off a page. By default the model may fill a gap from what it knows, which suits research (a company name in, its industry out) but not a contract or a listing.
+- `system_prompt="..."` replaces the generated instructions with your own. Your field specs are still appended, and types and enums are still enforced.
+
+[The prompt accrue sends](docs/guides/prompts.md) shows the full default prompt and has a template to start your own from.
+
 ## Watch It Run
 
 **Accrue Watch** ([accrue-ui](https://github.com/matt-house-e/accrue-ui)) is a local dashboard for a pipeline run. It shows rows against steps as a live grid, each cell's values and errors, failures grouped by cause, and cost by step. It reads the run log accrue writes, so there's nothing else to set up. The Overview tab is at the top of this page; this is the run grid:
@@ -204,6 +224,8 @@ Add `--pipeline module:attr` to retry failed rows from the dashboard with one cl
 - **Any of the main providers.** OpenAI, Anthropic (with automatic prompt caching) and Google are built in. Any OpenAI-compatible API works through `base_url`, and a custom provider is one async method. [Providers guide](docs/guides/providers.md)
 
 - **Field specs.** Describe each output field with `prompt`, `type`, `format`, `enum`, `examples`, `bad_examples` and `default`. Accrue turns them into a structured-output schema and validates every answer. [Field specs guide](docs/guides/field-specifications.md)
+
+- **A prompt you can read and replace.** Accrue writes the prompt from your field specs. You can print it without calling a model, add context with `system_prompt_header`, set `outside_knowledge=False` so a step answers only from the row and never from memory, or swap in your own with `system_prompt=`. [The prompt accrue sends](docs/guides/prompts.md)
 
 - **Caching and checkpoints.** A local SQLite cache keyed on each row and prompt, cleared automatically when the prompt changes. Progress is saved after each step so a crashed run can resume. [Caching guide](docs/guides/caching.md)
 

@@ -247,7 +247,7 @@ LLMStep("analyze", fields=fields, schema=schema, structured_outputs=True)
 
 ## System prompt tiers
 
-Accrue builds the prompt automatically from field specs and row data. You can inject context or replace the instruction portion entirely.
+Accrue builds the prompt automatically from field specs and row data. You can inject context or replace the instruction portion entirely. [The prompt accrue sends](prompts.md) shows the generated prompt in full and has a template for writing your own.
 
 The system message holds only what is constant for the step — instructions and field specifications — so providers can cache it across rows. Row data and prior-step results are sent in the user message. See [prompt caching](providers.md#anthropic) for why that split matters to your bill.
 
@@ -272,6 +272,8 @@ LLMStep("analyze",
 ```
 
 Note: `system_prompt_header` is ignored when `system_prompt` is set.
+
+For extraction, where a value that isn't in the row should come back empty, set `outside_knowledge=False` on the step. It replaces the rule that lets the model use what it knows. See [restricting where answers come from](prompts.md#restrict-where-answers-come-from-outside_knowledge).
 
 ## Gotchas
 

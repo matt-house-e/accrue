@@ -130,6 +130,7 @@ class LLMStep:
         provider_kwargs: dict[str, Any] | None = None,
         attachments: str | None = None,
         run_on_upstream_error: bool = False,
+        outside_knowledge: bool = True,
     ):
         """Configure an LLM enrichment step.
 
@@ -221,6 +222,13 @@ class LLMStep:
                 that handle missing inputs on purpose (logging, fallbacks);
                 they receive ``None`` for a failed step's fields and the
                 skip values for a predicate-skipped one.
+            outside_knowledge: Whether the model may fill a value from what
+                it knows when the row does not contain it.  ``True`` (the
+                default) suits research and classification.  Set ``False``
+                for extraction, where a value that is not in the row, the
+                prior results, the attached documents or the search results
+                should come back empty.  It changes the generated prompt and
+                the cache key.  Ignored when ``system_prompt`` is set.
         """
         if run_if is not None and skip_if is not None:
             raise PipelineError(
@@ -245,6 +253,7 @@ class LLMStep:
         self.run_if = run_if
         self.skip_if = skip_if
         self.run_on_upstream_error = run_on_upstream_error
+        self.outside_knowledge = outside_knowledge
         self.provider_kwargs = provider_kwargs
         self.attachments = attachments
         # Warn-once guard: is_batch_eligible is a property and may be read more
@@ -480,6 +489,7 @@ class LLMStep:
             structured_outputs=self._use_structured_outputs,
             # List-form fields have no specs; name them as the required keys.
             field_names=self.fields,
+            outside_knowledge=self.outside_knowledge,
         )
 
     def row_independent_system(

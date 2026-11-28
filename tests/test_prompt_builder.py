@@ -186,7 +186,7 @@ class TestBuildPrompt:
         specs = {"f1": FieldSpec(prompt="test", default="N/A")}
         parts = build_prompt(specs, {"x": 1})
 
-        assert "default value" in parts.system
+        assert "return the field's default" in parts.system
 
     def test_no_default_fallback_rule(self):
         specs = {"f1": FieldSpec(prompt="test")}
@@ -398,3 +398,42 @@ class TestSystemPromptHeader:
         parts = build_prompt(specs, {"x": 1}, system_prompt_header=header)
 
         assert "# Context\nLine one.\nLine two.\nLine three." in parts.system
+
+
+class TestOutsideKnowledge:
+    """The rule on where answers may come from, and the switch that restricts it."""
+
+    def test_default_allows_reliable_knowledge(self):
+        system = build_prompt({"f": FieldSpec(prompt="p")}, {"x": 1}).system
+        assert "you may use what you reliably know" in system
+        assert "do not infer a value from what is typical" in system
+        assert "general knowledge" not in system
+
+    def test_off_restricts_to_what_is_given(self):
+        system = build_prompt(
+            {"f": FieldSpec(prompt="p")}, {"x": 1}, outside_knowledge=False
+        ).system
+        assert "Use only what you are given" in system
+        assert "Do not add facts from memory" in system
+        assert "you may use what you reliably know" not in system
+
+    def test_both_say_missing_beats_guess(self):
+        for flag in (True, False):
+            system = build_prompt(
+                {"f": FieldSpec(prompt="p")}, {"x": 1}, outside_knowledge=flag
+            ).system
+            assert "A missing value is better than a guess" in system
+
+    def test_custom_system_prompt_ignores_the_switch(self):
+        parts = build_prompt(
+            {"f": FieldSpec(prompt="p")},
+            {"x": 1},
+            custom_system_prompt="Mine.",
+            outside_knowledge=False,
+        )
+        assert "Use only what you are given" not in parts.system
+
+    def test_switch_does_not_touch_the_user_message(self):
+        on = build_prompt({"f": FieldSpec(prompt="p")}, {"x": 1})
+        off = build_prompt({"f": FieldSpec(prompt="p")}, {"x": 1}, outside_knowledge=False)
+        assert on.user == off.user

@@ -12,7 +12,7 @@ You write field specs. Accrue builds the prompt around them, so don't repeat wha
 Three consequences:
 
 - There are no `{column}` placeholders. Refer to columns by name in plain words ("the complaint in `customer_message`").
-- The output rules include "Always attempt to determine a value using the row data, prior results, and your general knowledge." That suits research and is wrong for extraction. For extraction, say so in the header: "Use only the text in the row. Do not use outside knowledge."
+- One output rule lets the model use what it reliably knows when the row doesn't contain the answer. That suits research and is wrong for extraction. For extraction set `outside_knowledge=False` on the step, which swaps the rule for "use only what you are given". (On accrue 1.8.0 and earlier the rule read "use your general knowledge" and there was no switch: say "Use only the text in the row" in the header, which OpenAI models follow and Claude and Gemini models often don't.)
 - JSON formatting, key names and enum matching are already covered. Spend your words on what the fields mean.
 
 To read the exact prompt, look at `plan.steps[i].system_prompt` after a `plan()`.
@@ -101,7 +101,7 @@ LLMStep("qualify",
 |--------------|--------------|-----|
 | One enum value on nearly every row | Members overlap, or the rule is missing | Define each member; add boundary cases |
 | Plausible values where the data has none | No way to say "not stated" | Add the missing-answer route for that field type |
-| Facts that aren't in the row | The "general knowledge" default | "Use only the text in the row" in the header |
+| Facts that aren't in the row | The model is filling gaps from memory | `outside_knowledge=False` on the step |
 | The same input tagged differently across runs | The case is ambiguous | Tighten the rule, or vote with `merge_runs` |
 | Later fields ignored or sloppy | Too many unrelated fields in one step | Split into steps by concern |
 | Rows failing with a "truncated at max_tokens" error | Reasoning used the budget | Raise `max_tokens`, lower effort (providers.md) |

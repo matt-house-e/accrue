@@ -267,6 +267,10 @@ def _compute_step_cache_key(
         # LLMStep path
         system_prompt = getattr(step, "_custom_system_prompt", None) or ""
         system_prompt_header = getattr(step, "_system_prompt_header", None) or ""
+        # outside_knowledge=False changes the generated prompt, so it must change
+        # the key.  Folded in only when False, so existing keys stay valid.
+        if getattr(step, "outside_knowledge", True) is False:
+            system_prompt_header += " [outside_knowledge=False]"
         # Include grounding config in cache key when present
         grounding_cfg = getattr(step, "_grounding_config", None)
         grounding_hash = ""

@@ -323,6 +323,7 @@ LLMStep(
     provider_kwargs: dict[str, Any] | None = None,
     attachments: str | None = None,
     run_on_upstream_error: bool = False,
+    outside_knowledge: bool = True,
 )
 ```
 
@@ -351,6 +352,7 @@ LLMStep(
 | `provider_kwargs` | Extra kwargs merged into the provider API call. Escape hatch for provider-specific features (e.g. `{"output_config": {"effort": "low"}}` for Claude 5.x). Part of the cache key, so changing it re-runs the step. |
 | `attachments` | Name of a row column holding per-row documents (a `Document`, a file path, raw bytes, or a list of them). Rendered as provider document blocks ahead of the user text and excluded from `<row_data>`. Anthropic, OpenAI and Gemini; not through `base_url`. Cache key hashes document bytes, not paths. See the [attachments guide](../guides/attachments.md). |
 | `run_on_upstream_error` | Run this step on a row even when a `depends_on` step ended `"error"` or `"skipped"` there. Default `False`: such rows are skipped, the fields are `None` and the status is `"skipped"`. See [error handling](../guides/error-handling.md#dependents-of-a-failed-cell-are-skipped). |
+| `outside_knowledge` | Whether the model may fill a value from what it knows when the row does not contain it. Default `True`. Set `False` for extraction: the step then answers only from the row, prior results, attached documents and search results. Changes the generated prompt and the cache key. Ignored when `system_prompt` is set. See [the prompt accrue sends](../guides/prompts.md#restrict-where-answers-come-from-outside_knowledge). |
 
 ### `step.build_messages(ctx)`
 
