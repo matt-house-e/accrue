@@ -31,9 +31,10 @@ class GoogleClient:
 
     Requires: pip install 'accrue[google]'
 
-    Supports the ``google_search`` grounding tool.  When grounding is active,
-    structured outputs (``response_json_schema``) are disabled because the
-    combination is unsupported on Gemini 2.x models.
+    Supports the ``google_search`` grounding tool.  With grounding, strict
+    structured outputs (``response_json_schema``) are sent only to Gemini 3
+    and later, the models Google documents as supporting the combination;
+    Gemini 2.x falls back to JSON mode.
     """
 
     def __init__(
@@ -102,9 +103,9 @@ class GoogleClient:
             if response_format:
                 fmt_type = response_format.get("type")
                 if fmt_type == "json_schema":
-                    # Structured outputs: extract schema, pass as response_json_schema
-                    # IMPORTANT: incompatible with google_search on Gemini 2.x
-                    if not gemini_tools:
+                    # Structured outputs: extract schema, pass as response_json_schema.
+                    # With google_search only Gemini 3+ accepts a schema.
+                    if not gemini_tools or _supports_schema_with_search(model):
                         inner = response_format.get("json_schema", {})
                         schema = inner.get("schema", {})
                         config["response_mime_type"] = "application/json"
@@ -274,6 +275,21 @@ def _error_for_status(code: int, model: str, exc: Exception) -> LLMAPIError:
     return LLMAPIError(f"Google API error for model '{model}': {exc}", status_code=code)
 
 
+# Gemini major version, e.g. 3 for "gemini-3.1-flash-lite" or "models/gemini-3-pro".
+_GEMINI_MAJOR_RE = re.compile(r"(?:^|/)gemini-(\d+)")
+
+
+def _supports_schema_with_search(model: str) -> bool:
+    """True when *model* accepts ``response_json_schema`` alongside ``google_search``.
+
+    Google documents structured outputs with built-in tools for the Gemini 3
+    and Gemini 4 series only.  Unknown names (no version) are treated as not
+    supporting it, so they keep the JSON-mode fallback.
+    """
+    match = _GEMINI_MAJOR_RE.search(model.lower())
+    return match is not None and int(match.group(1)) >= 3
+
+
 def _translate_tools(tools: list[dict[str, Any]], types: Any) -> list[Any]:
     """Translate generic Accrue tool dicts to Gemini Tool objects."""
     gemini_tools: list[Any] = []
@@ -287,6 +303,17 @@ def _translate_tools(tools: list[dict[str, Any]], types: Any) -> list[Any]:
             if "allowed_domains" in tool:
                 logger.warning(
                     "GoogleClient: allowed_domains is not supported by Google Search. "
+                    "The parameter will be ignored."
+                )
+            # Google Search has no approximate-location or search-count option
+            if "user_location" in tool:
+                logger.warning(
+                    "GoogleClient: user_location is not supported by Google Search. "
+                    "The parameter will be ignored."
+                )
+            if "max_searches" in tool:
+                logger.warning(
+                    "GoogleClient: max_searches is not supported by Google Search. "
                     "The parameter will be ignored."
                 )
             # Merge provider-specific kwargs (pass-through)
