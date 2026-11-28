@@ -47,7 +47,7 @@ For LLMStep:
 - Temperature and `max_tokens`
 - Custom `system_prompt` (hashed)
 - `system_prompt_header` (hashed)
-- For steps without a custom `system_prompt`: the version of the generated prompt, `outside_knowledge`, whether structured outputs are on, and the fields in full (list-form names, `__` fields and `None` defaults included)
+- For steps without a custom `system_prompt`: the version of the generated prompt, `outside_knowledge` and whether structured outputs are on
 - Grounding config (domains, location, max_searches, its `provider_kwargs`)
 - Output schema
 - `provider_kwargs` (so changing thinking mode or effort level re-runs the step)
@@ -215,7 +215,7 @@ EnrichmentConfig.for_batch()        # Batch API settings with caching and checkp
 - `cache_version` is a FunctionStep feature. LLMStep cache keys are derived from prompts, model, temperature, field specs, `provider_kwargs` and the rest of the step's settings, so they auto-invalidate when those change. There is no `cache_version` on LLMStep.
 - Cache TTL is checked lazily on read. Expired entries are not proactively deleted. Call `CacheManager.cleanup_expired()` if you need to reclaim disk space.
 - The default cache directory is outside the project. If you point `cache_dir` inside it (e.g. `.accrue/`), add that directory to your `.gitignore`.
-- A checkpoint does not record the prompt, model or settings that produced it. Resuming, or calling `retry_failed()`, after editing a step or upgrading accrue keeps the finished cells and runs the rest with the new prompt, so one column can hold both. To redo everything, run with `auto_resume=False` and either `enable_caching=False` or a cleared cache.
+- A checkpoint does not record the prompt, model or settings that produced it. Resuming, or calling `retry_failed()`, after editing a step's prompt, model or settings, or upgrading accrue, keeps the finished cells and runs the rest with the new prompt, so one column can hold both. To redo everything, run with `auto_resume=False` and either `enable_caching=False` or a cleared cache.
 - Checkpoint files are identified by a combination of data identifier and category. The default data identifier covers the input's **columns, row count, and a digest of the first and last five rows' values** -- so changing the data invalidates the checkpoint and the next run starts fresh. That is deliberate: `checkpoint_dir` defaults to one global state directory, and a shape-only identifier meant two unrelated datasets with the same columns and row count resolved to the *same* file, silently serving one dataset's enrichments to the other. Pass an explicit `data_identifier=` to `run()` / `retry_failed()` if you need a checkpoint to survive edits to the data.
 - Editing a row in the *middle* of a large dataset does not invalidate the checkpoint -- only the first and last five rows are sampled. Row count and column names still have to match, and every other mismatch is caught by the strict validation on load (with a warning).
 - A checkpoint write that fails -- most often a step value JSON cannot encode, such as a `UUID`, `Path`, or `Enum` -- logs an error and the run continues **without** checkpointing rather than throwing away work you have already paid for. The run is then not resumable; convert such values to a JSON-friendly type (`str(uuid)`) if you need checkpointing.
