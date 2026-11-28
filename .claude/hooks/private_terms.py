@@ -2,15 +2,17 @@
 
 The terms live outside the repo, one per line, in
 ``~/.config/accrue/private-terms.txt`` (override with ``ACCRUE_PRIVATE_TERMS_FILE``).
-Matching is a case-insensitive substring test. If the file is missing or empty,
-every mode exits 0 silently, so contributors without the file are unaffected.
+Lines starting with ``#`` are comments. Matching is a case-insensitive substring
+test. If the file is missing or empty, every mode exits 0 silently, so
+contributors without the file are unaffected.
 
 Modes:
   --claude-hook   Claude Code PreToolUse hook. Reads the tool call JSON on stdin
-                  and checks ``git commit`` and ``gh issue|pr|release`` writes:
-                  the command text, any body/notes/message file it names, and
-                  (for commits) the lines the commit would add. Exit 2 blocks.
-  --staged        pre-commit hook: lines added by the staged diff.
+                  and checks ``git commit``, ``gh issue|pr|release`` writes and
+                  ``gh api`` calls that send fields: the command text, any
+                  body/notes/input file it names, and (for commits) the changes
+                  the commit would add. Exit 2 blocks.
+  --staged        pre-commit hook: lines (and file names) added by the staged diff.
   --message FILE  commit-msg hook: the commit message.
 
 A match never prints the term itself, only where it was found.
@@ -26,9 +28,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-GH_WRITE = re.compile(r"\bgh\s+(issue|pr|release)\b.*\b(create|edit|comment)\b", re.S)
-GIT_COMMIT = re.compile(r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*?\s+commit\b", re.S)
-FILE_FLAGS = {"--body-file", "--notes-file", "--file", "-F"}
+GH_WRITE = re.compile(
+    r"\bgh\s+(issue|pr|release)\b.*\b(create|edit|comment|merge|review|close)\b"
+    r"|\bgh\s+api\b.*\s(-f|-F|--field|--raw-field|--input)\b",
+    re.S,
+)
+GIT_SUB = r"\bgit\b(?:\s+-\S+(?:\s+\S+)?)*?\s+"
+GIT_COMMIT = re.compile(GIT_SUB + r"commit\b", re.S)
+GIT_ADD = re.compile(GIT_SUB + r"add\b", re.S)
+FILE_FLAGS = {"--body-file", "--notes-file", "--file", "--input", "-F"}
+SHORT_FLAGS = re.compile(r"-[A-Za-z]+")
 
 
 def load_terms() -> list[str]:
@@ -36,10 +45,11 @@ def load_terms() -> list[str]:
         Path.home() / ".config" / "accrue" / "private-terms.txt"
     )
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = Path(path).read_text(encoding="utf-8-sig")
     except OSError:
         return []
-    return [t.strip().lower() for t in text.splitlines() if t.strip() and not t.startswith("#")]
+    terms = (t.strip().lower() for t in text.splitlines())
+    return [t for t in terms if t and not t.startswith("#")]
 
 
 def hit(text: str, terms: list[str]) -> bool:
@@ -48,11 +58,8 @@ def hit(text: str, terms: list[str]) -> bool:
 
 
 def added_lines(diff: str) -> str:
-    return "\n".join(
-        line[1:]
-        for line in diff.splitlines()
-        if line.startswith("+") and not line.startswith("+++")
-    )
+    # Keep the "+++ b/<path>" headers, so new and renamed file names are checked.
+    return "\n".join(line[1:] for line in diff.splitlines() if line.startswith("+"))
 
 
 def git(args: list[str], cwd: str | None) -> str:
@@ -70,15 +77,41 @@ def git(args: list[str], cwd: str | None) -> str:
         return ""
 
 
-def named_files(command: str) -> list[str]:
-    """Files passed to --body-file/--notes-file/-F, read as message bodies."""
+def diff(args: list[str], cwd: str | None) -> str:
+    return git(["diff", *args, "--no-color", "--no-ext-diff"], cwd)
+
+
+def tokens_of(command: str) -> list[str]:
     try:
-        tokens = shlex.split(command, posix=True)
+        return shlex.split(command, posix=True)
     except ValueError:
-        tokens = command.split()
+        return command.split()
+
+
+def commits_all(tokens: list[str]) -> bool:
+    """`git commit -a` / `--all`, including combined short flags like `-am`."""
+    return any(t == "--all" or (SHORT_FLAGS.fullmatch(t) and "a" in t) for t in tokens)
+
+
+def untracked_text(cwd: str | None) -> str:
+    """Names and contents of untracked files, which a `git add` may be about to stage."""
+    root = git(["rev-parse", "--show-toplevel"], cwd).strip() or cwd or "."
+    out = []
+    for name in git(["ls-files", "--others", "--exclude-standard"], cwd).splitlines():
+        out.append(name)
+        try:
+            out.append(Path(root, name).read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+    return "\n".join(out)
+
+
+def named_files(tokens: list[str]) -> list[str]:
+    """Files passed to --body-file/--notes-file/--input/-F, read as message bodies."""
     files = []
     for i, tok in enumerate(tokens):
-        if tok in FILE_FLAGS and i + 1 < len(tokens):
+        takes_file = tok in FILE_FLAGS or (SHORT_FLAGS.fullmatch(tok) and tok.endswith("F"))
+        if takes_file and i + 1 < len(tokens):
             files.append(tokens[i + 1])
         else:
             for flag in FILE_FLAGS:
@@ -109,20 +142,29 @@ def claude_hook(terms: list[str]) -> int:
         return 0
     if hit(command, terms):
         return block("the command text", 2)
-    for name in named_files(command):
+    tokens = tokens_of(command)
+    for name in named_files(tokens):
         p = Path(name) if Path(name).is_absolute() or not cwd else Path(cwd) / name
         try:
             body = p.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        except (OSError, ValueError):
             continue
         if hit(body, terms):
             return block(f"the file passed to the command ({name})", 2)
     if is_commit:
-        diff = git(["diff", "--cached", "--no-color", "--no-ext-diff"], cwd)
-        if re.search(r"\s(-a|--all|-\w*a\w*)\b", command):
-            diff += git(["diff", "--no-color", "--no-ext-diff"], cwd)
-        if hit(added_lines(diff), terms):
-            return block("the lines this commit adds", 2)
+        # The hook runs before the command, so in `git add ... && git commit` nothing
+        # is staged yet: then check unstaged and untracked changes too. Over-checking
+        # costs at worst a false block; under-checking leaks. The diff is taken in the
+        # session's directory, so a commit after `cd`/`-C` elsewhere is not covered
+        # (the pre-commit hook is).
+        adds = bool(GIT_ADD.search(command))
+        text = added_lines(diff(["--cached"], cwd))
+        if adds or commits_all(tokens):
+            text += "\n" + added_lines(diff([], cwd))
+        if adds:
+            text += "\n" + untracked_text(cwd)
+        if hit(text, terms):
+            return block("the changes this commit would add", 2)
     return 0
 
 
@@ -137,8 +179,8 @@ def main(argv: list[str]) -> int:
         text = Path(argv[2]).read_text(encoding="utf-8", errors="replace")
         text = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
         return block("the commit message", 1) if hit(text, terms) else 0
-    diff = git(["diff", "--cached", "--no-color", "--no-ext-diff"], None)
-    return block("the staged changes", 1) if hit(added_lines(diff), terms) else 0
+    staged = added_lines(diff(["--cached"], None))
+    return block("the staged changes", 1) if hit(staged, terms) else 0
 
 
 if __name__ == "__main__":

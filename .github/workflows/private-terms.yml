@@ -1,8 +1,8 @@
 name: Private terms
 
-# Fails when a PR's added lines, a PR or issue title/body, or a comment contains
-# a term from the PRIVATE_TERMS repo secret (newline-separated, case-insensitive
-# substring match): client names and the like that must never appear in this
+# Fails when a PR's added lines or file names, a PR or issue title/body, a review
+# or a comment contains a term from the PRIVATE_TERMS repo secret (one per line,
+# '#' lines ignored, case-insensitive substring match): client names and the like that must never appear in this
 # public repo. The log says only where a term matched, never which one.
 # Fork PRs get no secrets, so the check skips cleanly there.
 # Local twin: .claude/hooks/private_terms.py (see AGENTS.md).
@@ -13,6 +13,10 @@ on:
   issues:
     types: [opened, edited]
   issue_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted, edited]
+  pull_request_review_comment:
     types: [created, edited]
 
 permissions:
@@ -29,6 +33,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # "+++ b/<path>" headers are kept, so new and renamed file names are checked.
       - name: Write the PR's added lines to a file
         if: github.event_name == 'pull_request'
         env:
@@ -36,7 +41,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           git diff --no-color --no-ext-diff --unified=0 "$BASE_SHA...$HEAD_SHA" \
-            | grep '^+' | grep -v '^+++' > "$RUNNER_TEMP/added.txt" || true
+            | grep '^+' > "$RUNNER_TEMP/added.txt" || true
 
       - name: Check for private terms
         env:
@@ -47,12 +52,14 @@ jobs:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
           COMMENT_BODY: ${{ github.event.comment.body }}
+          REVIEW_BODY: ${{ github.event.review.body }}
         run: |
           python3 - <<'PY'
           import os, sys
           from pathlib import Path
 
-          terms = [t.strip().lower() for t in os.environ.get("PRIVATE_TERMS", "").splitlines() if t.strip()]
+          lines = (t.strip().lower() for t in os.environ.get("PRIVATE_TERMS", "").splitlines())
+          terms = [t for t in lines if t and not t.startswith("#")]
           if not terms:
               print("PRIVATE_TERMS is empty or unavailable (fork PR?); skipping.")
               sys.exit(0)
@@ -70,6 +77,8 @@ jobs:
                   "the issue title": os.environ.get("ISSUE_TITLE", ""),
                   "the issue body": os.environ.get("ISSUE_BODY", ""),
               }
+          elif event == "pull_request_review":
+              places = {"the review": os.environ.get("REVIEW_BODY", "")}
           else:
               places = {"the comment": os.environ.get("COMMENT_BODY", "")}
 
