@@ -14,18 +14,18 @@ In Accrue, most of this is handled by the field spec system. The LLM receives a 
 
 ## Model-Specific Guidance
 
-### GPT-4.1 / GPT-4.1-mini (OpenAI)
+### OpenAI (`gpt-6-luna`, accrue's default, and other GPT models)
 
-GPT-4.1 follows instructions **hyper-literally** compared to GPT-4o. Adapt accordingly:
+OpenAI's models follow instructions literally. Adapt accordingly:
 
-- **Be explicit.** Don't rely on implicit understanding. If you want reasoning, ask for it.
+- **Be explicit.** Don't rely on implicit understanding.
+- **Reasoning is built in** on `gpt-5.x`/`gpt-6.x` (including `gpt-6-luna`): don't ask for chain-of-thought in the prompt, it only adds output tokens. For simple classification, `provider_kwargs={"reasoning": {"effort": "low"}}` cuts reasoning tokens. The old `gpt-4.1` models (shutting down 2027-01-14) have no built-in reasoning: prompt for it if needed.
 - **Sandwich method.** Place critical instructions at BOTH the beginning and end of long context.
 - **Markdown/XML > JSON** for document structure in prompts. JSON performs "particularly poorly" for long-context tasks.
-- **No built-in reasoning.** Must explicitly prompt for chain-of-thought if needed.
 - **Use the tools API** exclusively for function calling — don't inject tool descriptions into prompts.
 - **Structured outputs work natively** via `json_schema` with `strict: true`. Accrue handles this automatically.
 
-**Good GPT-4.1 enrichment prompt style:**
+**Good OpenAI enrichment prompt style:**
 ```python
 system_prompt_header="""You are a B2B company analyst. For each company, extract structured data.
 

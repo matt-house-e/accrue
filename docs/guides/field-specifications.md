@@ -9,7 +9,7 @@ Accrue uses a 7-key field specification system to tell the LLM exactly what to e
 Pass a list of field names when prompts come from an external source (CSV column headers, a separate field spec file, etc.):
 
 ```python
-LLMStep("classify", fields=["industry", "employee_count"], model="gpt-4.1-mini")
+LLMStep("classify", fields=["industry", "employee_count"], model="gpt-6-luna")
 ```
 
 ### Inline dict
@@ -156,7 +156,7 @@ pipeline = Pipeline([
                 "default": "Unknown",
             },
         },
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 ])
 

@@ -73,7 +73,7 @@ The `manifest` object (issue #138) describes *what the pipeline is*, for a dashb
     {
       "name": "classify",
       "type": "LLMStep",              // type(step).__name__ — LLMStep / FunctionStep / …
-      "model": { "id": "gpt-4.1-mini", "provider": "openai", "temperature": 0.0, "max_tokens": 512 },
+      "model": { "id": "gpt-6-luna", "provider": "openai", "temperature": 0.0, "max_tokens": 512 },
       "produces": ["category", "icp_fit"],
       "depends_on": [],
       "condition": null,              // a literal condition string when a step exposes one, else null

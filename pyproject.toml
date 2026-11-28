@@ -122,6 +122,7 @@ markers = [
     "integration: marks tests as integration tests",
     "unit: marks tests as unit tests",
     "asyncio: marks tests as async",
+    "scheduled: runs only in the weekly scheduled CI run (ACCRUE_SCHEDULED=1)",
 ]
 
 [tool.coverage.run]

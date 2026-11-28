@@ -8,7 +8,7 @@
 
 ## Start Here
 
-**[quickstart.ipynb](quickstart.ipynb)** — Enrich 8 accounts with industry, ICP fit, and employee estimates in under 20 lines. (~$0.05 in API costs)
+**[quickstart.ipynb](quickstart.ipynb)** — Enrich 8 accounts with industry, ICP fit, and employee estimates in under 20 lines. (a few cents in API costs, estimated)
 
 Or run without Jupyter:
 ```bash
@@ -17,7 +17,7 @@ python examples/quickstart.py
 
 ## Go Deeper
 
-**[advanced_pipeline.ipynb](advanced_pipeline.ipynb)** — Production-grade pipeline with multi-step execution, conditional logic, caching, lifecycle hooks, multi-provider support, and grounding. (~$0.30 in API costs)
+**[advanced_pipeline.ipynb](advanced_pipeline.ipynb)** — Production-grade pipeline with multi-step execution, conditional logic, caching, lifecycle hooks, multi-provider support, and grounding. (an estimated $0.30 or less in API costs)
 
 ## Reference Data
 

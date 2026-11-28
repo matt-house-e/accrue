@@ -19,7 +19,7 @@ pipeline = Pipeline([
             "icp_fit": {"prompt": "ICP fit assessment", "enum": ["Strong", "Moderate", "Weak"]},
             "summary": "One-sentence summary, under 25 words",
         },
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 ])
 

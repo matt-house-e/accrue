@@ -105,3 +105,20 @@ def _block_network(monkeypatch):
 
     if not patched:  # pragma: no cover — guards against a silently inert fixture
         raise RuntimeError("network block is inert: neither httpx nor httpx2 is installed")
+
+
+# Tests marked ``scheduled`` run only in the weekly scheduled CI run, where
+# test.yml sets ACCRUE_SCHEDULED=1.  They check things that go stale with time
+# rather than with a diff (price-table dates), so a PR should not fail on them.
+SCHEDULED_ENV = "ACCRUE_SCHEDULED"
+
+
+def pytest_collection_modifyitems(config, items):
+    import os
+
+    if os.environ.get(SCHEDULED_ENV) == "1":
+        return
+    skip = pytest.mark.skip(reason=f"scheduled-only; set {SCHEDULED_ENV}=1 to run")
+    for item in items:
+        if "scheduled" in item.keywords:
+            item.add_marker(skip)

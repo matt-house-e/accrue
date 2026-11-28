@@ -173,14 +173,14 @@ accrue watch               # opens the latest run in your browser
 
 Accrue is built for **100 to 50,000 rows** -- too many for manual work or single-call tools, too few to justify big data infrastructure.
 
-| Rows | Time (3 steps, 10 workers) | Cost (gpt-4.1-mini) |
+| Rows | Time (3 steps, 10 workers) | Estimated cost (gpt-6-luna, the default) |
 |------|---------------------------|---------------------|
-| 100 | ~30s | ~$0.20 |
-| 1,000 | ~5 min | ~$2 |
-| 10,000 | ~50 min | ~$20 |
-| 50,000 | ~50 min (50 workers) | ~$100 |
+| 100 | ~30s | ~$0.10 |
+| 1,000 | ~5 min | ~$1 |
+| 10,000 | ~50 min | ~$8 |
+| 50,000 | ~50 min (50 workers) | ~$40 |
 
-With `batch=True`, halve the API costs. Cached steps re-run in seconds.
+Costs are rough estimates (about 1,000 input and 300 output tokens per step) and depend on your prompts and fields. For exact prices see the [model and price table](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md) and the providers' pricing pages; `pipeline.plan()` measures your own pipeline's tokens. With `batch=True`, halve the API costs. Cached steps re-run in seconds.
 
 ## Documentation
 

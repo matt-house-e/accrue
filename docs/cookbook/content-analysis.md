@@ -81,7 +81,7 @@ pipeline = Pipeline([
                 "default": False,
             },
         },
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 
     # Step 2: Classify based on extracted data
@@ -126,7 +126,7 @@ pipeline = Pipeline([
             },
         },
         depends_on=["extract"],
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 ])
 

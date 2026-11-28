@@ -2,25 +2,25 @@
 
 ## Models and prices
 
-Prices change. Confirm them before quoting a cost: [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [OpenAI](https://openai.com/api/pricing/), [Google](https://ai.google.dev/gemini-api/docs/pricing).
+This table is the one home for exact per-model prices in this repo; everywhere else links here or uses rounded estimates. The monthly maintenance sweep (`.github/workflows/maintenance.yml`) re-checks it against the providers' pages, and the weekly scheduled tests fail if a "Last verified" date is over 120 days old. Prices change, so confirm them before quoting a cost: [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [OpenAI](https://developers.openai.com/api/docs/pricing), [Google](https://ai.google.dev/gemini-api/docs/pricing).
 
 | Model | Provider | $ per MTok in / out | Best for | Last verified |
 |-------|----------|---------------------|----------|---------------|
 | `claude-haiku-5-5` | Anthropic | $0.10 / $0.50 (prompts up to 100K tokens) | High-volume classification and extraction | 2026-11-28 |
 | `claude-sonnet-5-5` | Anthropic | $2 / $10 | Quality and reasoning | 2026-11-28 |
 | `claude-opus-5-5` | Anthropic | $4 / $20 | Hardest judgement, complex analysis | 2026-11-28 |
-| `gpt-6-luna` | OpenAI | $0.10 / $0.50 | Classification and standard enrichment | 2026-11-28 |
+| `gpt-6-luna` | OpenAI | $0.10 / $0.50 | Accrue's default. Classification and standard enrichment | 2026-11-28 |
 | `gpt-6.1-terra` | OpenAI | $1 / $5 | Step-by-step reasoning | 2026-11-28 |
 | `gpt-6.2-sol` | OpenAI | $2 / $10 | Complex inference | 2026-11-28 |
-| `gpt-4.1-mini` | OpenAI | $0.40 / $1.60 | Accrue's default. Deprecated: shuts down 2027-01-14 | 2026-11-28 |
+| `gpt-4.1-mini` | OpenAI | $0.40 / $1.60 | Accrue's former default. Deprecated: shuts down 2027-01-14 | 2026-11-28 |
 | `gemini-3.5-flash-lite` | Google | $0.30 / $2.50 | Google Search grounding | 2026-11-28 |
 
 - Batch APIs (OpenAI, Anthropic) are 50% off both directions.
 - Claude Haiku 5.5 costs more for prompts over 100K tokens ($0.50 / $2.50).
 - Anthropic web search costs $10 per 1,000 searches on top of tokens, and search results count as input tokens.
-- OpenAI retired `gpt-4.1-nano` and `o4-mini` on 2026-10-23, and `gpt-4.1-mini` (accrue's default) and `gpt-4.1` shut down on 2027-01-14 (OpenAI's replacement for both: `gpt-6-luna`). Set `model=` explicitly on OpenAI steps.
+- OpenAI retired `gpt-4.1-nano` and `o4-mini` on 2026-10-23, and `gpt-4.1-mini` and `gpt-4.1` shut down on 2027-01-14 (OpenAI's replacement for both: `gpt-6-luna`, now accrue's default).
 - `gemini-2.5-flash` is deprecated; from 2026-12-01 Google routes it to `gemini-3.5-flash-lite`. Google Search grounding on Gemini 3.x is free for 5,000 requests a month, then $14 per 1,000.
-- The `gpt-5.x`/`gpt-6.x` models are reasoning models: accrue leaves out `temperature`, and their reasoning tokens count against `max_tokens`.
+- The `gpt-5.x`/`gpt-6.x` models are reasoning models: accrue leaves out `temperature`, and their reasoning tokens count against `max_tokens` (billed as output). `gpt-6-luna` defaults to `medium` effort; on simple classification it used about 15 reasoning tokens a row (checked 2026-11-28), and `provider_kwargs={"reasoning": {"effort": "low"}}` cut that to 0. If the budget runs out before the JSON, accrue fails the row with a "truncated at max_tokens" error.
 
 ### Selection
 
