@@ -224,7 +224,7 @@ GroundingConfig(allowed_domains=None, blocked_domains=None,
                 user_location=None, max_searches=None, provider_kwargs=None)
 ```
 
-`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. OpenAI ignores `blocked_domains` and Google ignores `allowed_domains` and `user_location`, each with a warning.
+`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. Google ignores `allowed_domains` and `user_location`, each with a warning. All three take `blocked_domains`; Anthropic rejects `allowed_domains` and `blocked_domains` together. A long Anthropic search that ends in `pause_turn` is resumed up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed.
 
 ## Document (attachments)
 
@@ -255,7 +255,7 @@ LLMStep("deep_dive", fields={...}, depends_on=["classify"],
 ```python
 web_search(query: str, *, model=None, search_context_size="medium",
            api_key=None, include_sources=True, user_location=None,
-           allowed_domains=None, tool_type="web_search", client=None,
+           allowed_domains=None, blocked_domains=None, tool_type="web_search", client=None,
            max_searches=None, max_tokens=8192, provider_kwargs=None)
 ```
 
@@ -266,7 +266,7 @@ FunctionStep("research", fn=web_search("Recent news about {company}", model="cla
              fields=["__web_context", "sources"])
 ```
 
-`search_context_size` and `tool_type` are OpenAI only, `max_searches` Anthropic only; Google ignores `allowed_domains` and `user_location`. Each warns once. Rate limits and 5xx are retried twice; then it logs a warning and returns empty context.
+`search_context_size` and `tool_type` are OpenAI only, `max_searches` Anthropic only; Google ignores `allowed_domains` and `user_location`. Anthropic takes `allowed_domains` or `blocked_domains`, not both. Each warns once. Rate limits and 5xx are retried twice; then it logs a warning and returns empty context.
 
 ## Hooks
 

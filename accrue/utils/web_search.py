@@ -109,6 +109,7 @@ def web_search(
     include_sources: bool = True,
     user_location: dict[str, str] | None = None,
     allowed_domains: list[str] | None = None,
+    blocked_domains: list[str] | None = None,
     tool_type: str = "web_search",
     client: LLMClient | None = None,
     max_searches: int | None = None,
@@ -139,6 +140,10 @@ def web_search(
         allowed_domains: Restrict search results to these domains.  OpenAI
             (up to 100, ``tool_type="web_search"`` only) and Anthropic;
             Google warns.
+        blocked_domains: Never return results from these domains.  OpenAI
+            (up to 100, ``tool_type="web_search"`` only), Anthropic and
+            Google (``exclude_domains``).  Anthropic takes either list, not
+            both.
         tool_type: OpenAI only: ``"web_search"`` (GA, supports domain
             filtering) or ``"web_search_preview"`` (legacy).
         client: An LLM client to run the search with, instead of one built
@@ -168,11 +173,15 @@ def web_search(
         )
     if tool_type not in _VALID_TOOL_TYPES:
         raise ValueError(f"tool_type must be one of {sorted(_VALID_TOOL_TYPES)}, got {tool_type!r}")
-    if allowed_domains and tool_type != "web_search":
-        raise ValueError(
-            "allowed_domains requires tool_type='web_search' (GA). "
-            "Domain filtering is not supported with 'web_search_preview'."
-        )
+    for option, domains in (
+        ("allowed_domains", allowed_domains),
+        ("blocked_domains", blocked_domains),
+    ):
+        if domains and tool_type != "web_search":
+            raise ValueError(
+                f"{option} requires tool_type='web_search' (GA). "
+                "Domain filtering is not supported with 'web_search_preview'."
+            )
     if max_searches is not None and max_searches < 1:
         raise ValueError(f"max_searches must be at least 1, got {max_searches}")
 
@@ -207,11 +216,15 @@ def web_search(
             "base_url uses Chat Completions, which has no web search tool."
         )
 
+    if provider == "anthropic" and allowed_domains and blocked_domains:
+        raise ValueError("Anthropic web search takes allowed_domains or blocked_domains, not both.")
+
     tool = _build_tool(
         provider,
         search_context_size=search_context_size,
         user_location=user_location,
         allowed_domains=allowed_domains,
+        blocked_domains=blocked_domains,
         tool_type=tool_type,
         max_searches=max_searches,
     )
@@ -299,6 +312,7 @@ def _build_tool(
     search_context_size: str,
     user_location: dict[str, str] | None,
     allowed_domains: list[str] | None,
+    blocked_domains: list[str] | None = None,
     tool_type: str,
     max_searches: int | None,
 ) -> dict[str, Any]:
@@ -320,6 +334,9 @@ def _build_tool(
             _unsupported("allowed_domains")
         else:
             tool["allowed_domains"] = list(allowed_domains)
+
+    if blocked_domains:
+        tool["blocked_domains"] = list(blocked_domains)
 
     if user_location is not None:
         if provider == "google":
