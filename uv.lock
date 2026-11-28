@@ -70,7 +70,7 @@ requires-dist = [
     { name = "accrue", extras = ["google"], marker = "extra == 'all'" },
     { name = "accrue-ui", marker = "extra == 'ui'", specifier = ">=0.1" },
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=0.40.0" },
-    { name = "google-genai", marker = "extra == 'google'", specifier = ">=1.0.0" },
+    { name = "google-genai", marker = "extra == 'google'", specifier = ">=1.46.0" },
     { name = "ipykernel", marker = "extra == 'dev'", specifier = ">=6.0" },
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },
     { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.5,<10" },

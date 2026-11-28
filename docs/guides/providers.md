@@ -21,6 +21,10 @@ Set `OPENAI_API_KEY` in your environment or pass `api_key=` directly.
 
 OpenAI uses the Responses API natively, which enables web search and structured outputs (`json_schema` with `strict: true`). When `base_url` is set, it falls back to Chat Completions for compatibility with third-party APIs.
 
+**Cached tokens:** OpenAI caches long prompt prefixes automatically and reports the hit as `cached_tokens` inside its input count (newer SDKs also report `cache_write_tokens`). Accrue moves them into `cache_read_tokens` and `cache_write_tokens`, so `prompt_tokens` is the uncached input, the same split as Anthropic. `total_tokens` is unchanged.
+
+**Temperature:** OpenAI reasoning models (the o-series, such as `o3` and `o4-mini`, and GPT-5 onwards) reject an explicit `temperature` with a 400. Accrue leaves it out for those model names, on the realtime and batch paths (where batch requests also send `max_completion_tokens` in place of `max_tokens`, which those models reject on Chat Completions), and logs a warning once if the dropped value was not `1.0`. The `-chat` variants (`gpt-5-chat-latest`) still get it. The gate is by model name only: GPT-5.1 and later accept `temperature` when reasoning effort is `none`, so for that case pass `provider_kwargs={"temperature": ..., "reasoning": {"effort": "none"}}`, which still overrides.
+
 ## Anthropic
 
 ```python
@@ -114,6 +118,10 @@ The provider is auto-detected from the `gemini-` model prefix. No explicit `clie
 **Custom client (optional):** Pass `client=GoogleClient(...)` to override auto-detection with non-default options.
 
 **Grounding:** Supports native Google Search grounding via the `grounding` parameter on LLMStep.
+
+**Token accounting:** Thinking tokens (`thoughts_token_count`) count as `completion_tokens`, since Gemini bills them as output. Cached-content tokens (`cached_content_token_count`) are moved out of `prompt_tokens` into `cache_read_tokens`.
+
+**Retries:** Gemini 429, 408 and 5xx errors are retried, carrying their status code; other 4xx errors are not.
 
 ## OpenAI-compatible APIs
 

@@ -42,7 +42,7 @@ accrue = "accrue.cli:main"
 
 [project.optional-dependencies]
 anthropic = ["anthropic>=0.40.0"]
-google = ["google-genai>=1.0.0"]
+google = ["google-genai>=1.46.0"]  # HttpOptions.httpx_async_client (#192)
 # accrue-ui is published on PyPI (see #151); do not add git URLs here, PyPI rejects them.
 ui = ["accrue-ui>=0.1"]
 dev = [
