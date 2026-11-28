@@ -5,11 +5,17 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from accrue.core.exceptions import PipelineError
-from accrue.pipeline.pipeline import Pipeline, _merge_results_into_df
+from accrue.pipeline.pipeline import (
+    Pipeline,
+    _has_value,
+    _merge_results_into_df,
+    _merge_results_into_rows,
+)
 from accrue.steps.base import StepContext, StepResult
 from accrue.steps.function import FunctionStep
 
@@ -337,6 +343,91 @@ class TestPipelineHelpers:
         p = Pipeline([FunctionStep("a", fn=lambda ctx: {}, fields=["f1"])])
         with pytest.raises(KeyError):
             p.get_step("missing")
+
+
+# -- shared overwrite rule (#148) --------------------------------------------
+
+
+class TestHasValue:
+    @pytest.mark.parametrize("value", [None, "", float("nan"), pd.NA, pd.NaT])
+    def test_unset_values(self, value):
+        assert _has_value(value) is False
+
+    @pytest.mark.parametrize(
+        "value", ["x", " ", 0, 0.0, False, [], {}, ["a"], {"k": 1}, np.array([1, 2]), np.str_("a")]
+    )
+    def test_set_values(self, value):
+        assert _has_value(value) is True
+
+
+class TestMergeResultsIntoRows:
+    def test_overwrite_false_keeps_existing_and_fills_unset(self):
+        rows = [{"f": "kept"}, {"f": None}, {"f": ""}, {"f": float("nan")}, {}]
+        accumulated = [{"f": "new"}] * 5
+        out = _merge_results_into_rows(rows, accumulated, overwrite_fields=False)
+        assert [r["f"] for r in out] == ["kept", "new", "new", "new", "new"]
+
+    def test_overwrite_true_always_overwrites(self):
+        rows = [{"f": "old"}, {"f": None}]
+        out = _merge_results_into_rows(rows, [{"f": "a"}, {"f": "b"}], overwrite_fields=True)
+        assert [r["f"] for r in out] == ["a", "b"]
+
+    def test_internal_fields_filtered_and_input_not_mutated(self):
+        rows = [{"x": 1}]
+        out = _merge_results_into_rows(
+            rows, [{"__ctx": "secret", "s": "v"}], overwrite_fields=False
+        )
+        assert out == [{"x": 1, "s": "v"}]
+        assert rows == [{"x": 1}]
+
+    @pytest.mark.parametrize("overwrite", [False, True])
+    def test_typed_columns_match_list_merge(self, overwrite):
+        """Typed (non-object) columns take the vectorised mask; it must agree."""
+        df = pd.DataFrame(
+            {
+                "s": pd.array(["kept", None, ""], dtype="string"),
+                "i": pd.array([0, None, 2], dtype="Int64"),
+                "x": [1.5, float("nan"), 0.0],
+            }
+        )
+        accumulated = [{"s": "n", "i": 9, "x": 9.0}] * 3
+        df_out = _merge_results_into_df(df, accumulated, overwrite_fields=overwrite)
+        rows = df.astype(object).where(pd.notna(df), None).to_dict("records")
+        list_out = _merge_results_into_rows(rows, accumulated, overwrite_fields=overwrite)
+        df_records = df_out.astype(object).where(pd.notna(df_out), None).to_dict("records")
+        assert df_records == list_out
+        if not overwrite:
+            assert list_out[0] == {"s": "kept", "i": 0, "x": 1.5}
+            assert list_out[1] == {"s": "n", "i": 9, "x": 9.0}
+            assert list_out[2]["s"] == "n"
+
+    def test_object_cell_holding_array_is_kept(self):
+        df = pd.DataFrame({"f": [np.array([1, 2]), None]}, dtype=object)
+        out = _merge_results_into_df(df, [{"f": "n"}, {"f": "n"}], overwrite_fields=False)
+        assert list(out["f"].iloc[0]) == [1, 2]
+        assert out["f"].iloc[1] == "n"
+
+    @pytest.mark.parametrize("overwrite", [False, True])
+    def test_matches_dataframe_merge(self, overwrite):
+        """Same rows and results give the same cells in both containers."""
+        rows = [
+            {"f": "kept", "g": 0},
+            {"f": None, "g": None},
+            {"f": "", "g": 5},
+            {"f": "also", "g": None},
+        ]
+        accumulated = [
+            {"f": "n0", "g": 10},
+            {"f": "n1", "g": 11},
+            {"f": "n2"},  # g missing for this row
+            {"f": None, "g": 13},
+        ]
+        list_out = _merge_results_into_rows(rows, accumulated, overwrite_fields=overwrite)
+        df_out = _merge_results_into_df(
+            pd.DataFrame(rows, dtype=object), accumulated, overwrite_fields=overwrite
+        )
+        df_records = df_out.astype(object).where(pd.notna(df_out), None).to_dict("records")
+        assert list_out == df_records
 
 
 # -- _merge_results_into_df helper -------------------------------------------
