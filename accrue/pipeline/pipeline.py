@@ -1220,19 +1220,23 @@ class Pipeline:
 
         return Enricher(pipeline=self, config=config)
 
-    def clear_cache(self, step: str | None = None, cache_dir: str = ".accrue") -> int:
+    def clear_cache(self, step: str | None = None, cache_dir: str | None = None) -> int:
         """Delete cached step results from the SQLite cache.
 
         Args:
             step: If provided, only delete entries for this step name.
                 If ``None``, delete all cached entries.
-            cache_dir: Directory containing the cache database.
+            cache_dir: Directory containing the cache database.  ``None``
+                (the default) means ``EnrichmentConfig``'s default,
+                ``$XDG_CACHE_HOME/accrue`` or ``~/.cache/accrue``.
 
         Returns:
             Number of cache entries deleted.
         """
         from ..core.cache import CacheManager
 
+        if cache_dir is None:
+            cache_dir = EnrichmentConfig().cache_dir
         mgr = CacheManager(cache_dir=cache_dir, ttl=0)
         try:
             return mgr.delete_step(step) if step else mgr.delete_all()

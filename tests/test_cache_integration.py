@@ -200,6 +200,20 @@ class TestFunctionStepCacheVersion:
 
 
 class TestClearCache:
+    def test_default_cache_dir_matches_the_config_default(self, tmp_path, monkeypatch):
+        """#189: clear_cache() with no cache_dir clears the cache a default run wrote."""
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+        counter: dict[str, int] = {}
+        pipeline = Pipeline(
+            [FunctionStep("step_a", fn=_counter_fn(["f1"], counter), fields=["f1"])]
+        )
+        pipeline.run(
+            pd.DataFrame([{"company": "Acme"}]), EnrichmentConfig(enable_progress_bar=False)
+        )
+        assert (tmp_path / "accrue" / "cache.db").exists()
+
+        assert pipeline.clear_cache() == 1
+
     def test_clear_cache_all(self, tmp_path):
         counter: dict[str, int] = {}
         pipeline = Pipeline(

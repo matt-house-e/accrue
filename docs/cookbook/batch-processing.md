@@ -209,7 +209,7 @@ pipeline = Pipeline([
         },
         batch=True,
         client=AnthropicClient(),
-        model="claude-sonnet-4-20250514",
+        model="claude-sonnet-5-5",
     ),
 ])
 ```

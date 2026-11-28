@@ -284,6 +284,32 @@ class TestAnthropicBatchTemperature:
 
         assert "rejects an explicit temperature" not in str(exc_info.value)
 
+    @pytest.mark.asyncio
+    async def test_new_api_version_omits_temperature_for_every_model(self):
+        """#190: batches created on 2026-10-21 reject temperature in any request."""
+        from accrue.steps.providers.anthropic import AnthropicClient
+
+        client = AnthropicClient(api_key="test")
+        client._client = self._mock_inner()
+        client._client.default_headers = {"anthropic-version": "2026-10-21"}
+        await client.submit_batch([_make_batch_request(0, model="claude-haiku-4-5")])
+
+        params = client._client.messages.batches.create.call_args.kwargs["requests"][0]["params"]
+        assert "temperature" not in params
+
+    @pytest.mark.asyncio
+    async def test_output_config_effort_keeps_the_schema(self):
+        """#188: provider_kwargs output_config merges with accrue's format."""
+        req = _make_batch_request(0)
+        req.provider_kwargs = {"output_config": {"effort": "low"}}
+
+        _, params = await self._submit([req])
+
+        assert params[0]["output_config"] == {
+            "format": {"type": "json_schema", "schema": {"type": "object"}},
+            "effort": "low",
+        }
+
 
 # -- poll_batch --------------------------------------------------------------
 

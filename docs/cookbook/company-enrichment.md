@@ -107,7 +107,7 @@ pipeline = Pipeline([
 # -- Configuration ------------------------------------------------------------
 
 config = EnrichmentConfig(
-    enable_caching=True,       # Cache results in .accrue/cache.db
+    enable_caching=True,       # Cache results in ~/.cache/accrue/cache.db
     cache_ttl=86400,           # Cache for 24 hours
     max_workers=5,             # Concurrent rows (conservative for Tier 1)
     temperature=0.2,           # Low temperature for consistent structured output
@@ -235,7 +235,7 @@ LLMStep(
     "classify",
     fields={...},
     depends_on=["research"],
-    model="claude-sonnet-4-20250514",  # claude-* → Anthropic
+    model="claude-sonnet-5-5",  # claude-* → Anthropic
 )
 ```
 

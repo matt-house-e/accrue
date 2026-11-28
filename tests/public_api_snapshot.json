@@ -356,7 +356,7 @@
         "members": {
           "clear_cache": {
             "kind": "method",
-            "signature": "(self, step: str | None = None, cache_dir: str = '.accrue') -> int"
+            "signature": "(self, step: str | None = None, cache_dir: str | None = None) -> int"
           },
           "execute": {
             "kind": "method",

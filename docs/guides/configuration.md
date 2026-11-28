@@ -24,7 +24,7 @@ result = pipeline.run(data, config=config)
 | `enable_progress_bar` | `True` | Show tqdm progress bar |
 | `enable_caching` | `True` | SQLite input-hash cache (set `False` for one-off runs) |
 | `cache_ttl` | `3600` | Cache TTL in seconds |
-| `cache_dir` | `".accrue"` | Directory for `cache.db` |
+| `cache_dir` | `~/.cache/accrue` | Directory for `cache.db` (`$XDG_CACHE_HOME/accrue` when set) |
 | `enable_checkpointing` | `False` | Step-level crash recovery |
 | `checkpoint_dir` | `None` | Checkpoint directory (`None` = temp directory) |
 | `auto_resume` | `True` | Auto-resume from checkpoint on re-run |
@@ -117,7 +117,7 @@ Enable caching to skip redundant API calls. The cache key is derived from the in
 config = EnrichmentConfig(
     enable_caching=True,
     cache_ttl=7200,       # 2 hours
-    cache_dir=".accrue",  # Default
+    cache_dir="./.accrue",  # Default: ~/.cache/accrue
 )
 ```
 

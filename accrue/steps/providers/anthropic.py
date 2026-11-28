@@ -69,6 +69,31 @@ class AnthropicClient:
         # this warning once per pipeline run rather than once per process lifetime.
         self._warned_grounding_schema: bool = False
         self._warned_temperature_dropped: bool = False
+        # Models whose temperature the API rejected during this run (#190):
+        # later requests to them omit it without another failed round trip.
+        self._temperature_rejected: set[str] = set()
+
+    def _sends_temperature(
+        self, model: str, temperature: float | None, api_version: str | None
+    ) -> bool:
+        """Whether accrue should send *temperature* for *model* (#109, #190).
+
+        Args:
+            model: Model the request is being made against.
+            temperature: The resolved temperature, or ``None`` if none was set.
+            api_version: The ``anthropic-version`` the request will carry, or
+                ``None`` when it cannot be read.
+
+        Returns:
+            ``True`` only when the API version, the model and this run's
+            earlier responses all allow an explicit temperature.
+        """
+        return (
+            temperature is not None
+            and _api_version_accepts_temperature(api_version)
+            and _supports_temperature(model)
+            and model not in self._temperature_rejected
+        )
 
     def _warn_temperature_dropped(self, model: str, temperature: float | None) -> None:
         """Warn once when a requested temperature is dropped for *model*.
@@ -88,10 +113,9 @@ class AnthropicClient:
         if self._warned_temperature_dropped:
             return
         logger.warning(
-            "Model '%s' does not accept an explicit temperature; the requested "
-            "value %s was dropped and the model's default of %s applies. Set "
-            "temperature=%s to silence this warning, or use a model that supports "
-            "temperature (e.g. claude-sonnet-4-5) if you need deterministic sampling.",
+            "Model '%s' does not accept an explicit temperature on this Anthropic "
+            "API version; the requested value %s was dropped and the default of %s "
+            "applies. Set temperature=%s (or None) to silence this warning.",
             model,
             temperature,
             _IMPLICIT_TEMPERATURE,
@@ -149,11 +173,14 @@ class AnthropicClient:
             messages=_convert_messages(chat_messages),
             max_tokens=max_tokens,
         )
-        # Omit temperature for models that reject an explicit value (issue #109).
-        # The warning is deferred until after provider_kwargs is merged below,
-        # so the documented escape hatch does not trigger a "value was dropped"
-        # warning about a value it puts straight back.
-        if temperature is not None and _supports_temperature(model):
+        # Omit temperature where the API rejects it: on API version 2026-10-21
+        # (anthropic SDK 2.0+) for every model (#190), and before that for the
+        # Claude 5 family and Opus 4.7/4.8 (#109).  The warning is deferred
+        # until after provider_kwargs is merged below, so the documented
+        # escape hatch does not trigger a "value was dropped" warning about a
+        # value it puts straight back.
+        api_version = _api_version(client, provider_kwargs)
+        if self._sends_temperature(model, temperature, api_version):
             kwargs["temperature"] = temperature
 
         if system_content:
@@ -201,10 +228,11 @@ class AnthropicClient:
                     }
                 }
 
-        # Merge provider-specific kwargs (escape hatch for new features
-        # like thinking, effort, etc.)
-        if provider_kwargs:
-            kwargs.update(provider_kwargs)
+        # Merge provider-specific kwargs (escape hatch for new features like
+        # thinking, effort, etc.); output_config is deep-merged (#188).  A
+        # temperature set here is the user's own and is never retried away.
+        user_temperature = bool(provider_kwargs) and "temperature" in provider_kwargs
+        _merge_provider_kwargs(kwargs, provider_kwargs)
 
         # Warn only when no temperature reaches the API at all (issue #109).
         if "temperature" not in kwargs:
@@ -219,39 +247,56 @@ class AnthropicClient:
             extra_body["temperature"] = kwargs.pop("temperature")
             kwargs["extra_body"] = extra_body
 
-        try:
-            from anthropic import APIError, APITimeoutError, RateLimitError
+        from anthropic import APIError, APITimeoutError, RateLimitError
 
-            response = await client.messages.create(**kwargs)
-        except RateLimitError as exc:
-            raise LLMAPIError(
-                f"Anthropic rate limit for model '{model}': {exc}",
-                status_code=429,
-                is_rate_limit=True,
-            ) from exc
-        except APITimeoutError as exc:
-            raise LLMAPIError(
-                f"Anthropic timeout for model '{model}': {exc}",
-                status_code=408,
-            ) from exc
-        except APIError as exc:
-            exc_status = getattr(exc, "status_code", None)
-            if _is_schema_too_complex(exc):
+        # A second attempt happens only when the API rejected a temperature
+        # accrue chose to send (#190); the retry carries none, so it ends here.
+        while True:
+            try:
+                response = await client.messages.create(**kwargs)
+                break
+            except RateLimitError as exc:
                 raise LLMAPIError(
-                    _schema_too_complex_message(model, exc),
-                    status_code=exc_status,
-                    retryable=False,
+                    f"Anthropic rate limit for model '{model}': {exc}",
+                    status_code=429,
+                    is_rate_limit=True,
                 ) from exc
-            # Only claim a temperature problem when we actually sent one.
-            sent_temperature = "temperature" in (kwargs.get("extra_body") or {})
-            hint = _temperature_hint(model, exc) if sent_temperature else ""
-            # Promote generic 429 to is_rate_limit (covers cases where RateLimitError
-            # is not raised but status_code is 429)
-            raise LLMAPIError(
-                f"Anthropic API error for model '{model}': {exc}{hint}",
-                status_code=exc_status,
-                is_rate_limit=(exc_status == 429),
-            ) from exc
+            except APITimeoutError as exc:
+                raise LLMAPIError(
+                    f"Anthropic timeout for model '{model}': {exc}",
+                    status_code=408,
+                ) from exc
+            except APIError as exc:
+                exc_status = getattr(exc, "status_code", None)
+                if _is_schema_too_complex(exc):
+                    raise LLMAPIError(
+                        _schema_too_complex_message(model, exc),
+                        status_code=exc_status,
+                        retryable=False,
+                    ) from exc
+                # Only claim a temperature problem when we actually sent one.
+                sent_temperature = "temperature" in (kwargs.get("extra_body") or {})
+                if sent_temperature and not user_temperature and _is_temperature_rejection(exc):
+                    # A model or API version the static rules do not know:
+                    # drop the value, remember the model for the rest of the
+                    # run, and retry once without it.
+                    extra_body = dict(kwargs["extra_body"])
+                    dropped = extra_body.pop("temperature")
+                    if extra_body:
+                        kwargs["extra_body"] = extra_body
+                    else:
+                        del kwargs["extra_body"]
+                    self._temperature_rejected.add(model)
+                    self._warn_temperature_dropped(model, dropped)
+                    continue
+                hint = _temperature_hint(model, exc) if sent_temperature else ""
+                # Promote generic 429 to is_rate_limit (covers cases where
+                # RateLimitError is not raised but status_code is 429)
+                raise LLMAPIError(
+                    f"Anthropic API error for model '{model}': {exc}{hint}",
+                    status_code=exc_status,
+                    is_rate_limit=(exc_status == 429),
+                ) from exc
 
         # Extract text from potentially multi-block response
         content = _extract_text(response)
@@ -314,6 +359,8 @@ class AnthropicClient:
                 raise ValueError(f"Duplicate custom_id in batch: {req.custom_id!r}")
             seen.add(req.custom_id)
 
+        # Batch requests carry no headers of their own: the client's version applies.
+        api_version = _api_version(client, None)
         anthropic_requests = []
         for req in requests:
             # Separate system from messages (Anthropic format)
@@ -332,7 +379,7 @@ class AnthropicClient:
             }
             # Same temperature rule as the realtime path (issue #109), including
             # deferring the warning until after provider_kwargs is merged below.
-            if req.temperature is not None and _supports_temperature(req.model):
+            if self._sends_temperature(req.model, req.temperature, api_version):
                 params["temperature"] = req.temperature
             if system_content:
                 # Prompt caching for batch requests — same static-prefix
@@ -352,9 +399,9 @@ class AnthropicClient:
                 if schema:
                     params["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
 
-            # Forward provider_kwargs (e.g. thinking, effort)
-            if req.provider_kwargs:
-                params.update(req.provider_kwargs)
+            # Forward provider_kwargs (e.g. thinking, effort); output_config
+            # is deep-merged so the schema survives (#188).
+            _merge_provider_kwargs(params, req.provider_kwargs)
 
             # Warn only when no temperature reaches the API at all (issue #109).
             if "temperature" not in params:
@@ -530,6 +577,77 @@ _NO_EXPLICIT_TEMPERATURE = re.compile(r"claude-(?:[a-z]+-5|opus-4-[78])(?!\d)")
 _IMPLICIT_TEMPERATURE = 1.0
 
 
+# The API version that removed ``temperature``, ``top_p`` and ``top_k`` from
+# Messages requests on every model (#190).  The anthropic Python SDK sends it
+# by default from 2.0.0; earlier releases send ``2023-06-01``.  On it any
+# sampling parameter, even at its default value, returns
+# ``400 - temperature: Extra inputs are not permitted``.  Versions are ISO
+# dates, so string comparison orders them.
+_SAMPLING_REMOVED_API_VERSION = "2026-10-21"
+
+
+def _api_version(client: Any, provider_kwargs: dict[str, Any] | None) -> str | None:
+    """The ``anthropic-version`` a request will carry, if it can be read.
+
+    A per-request ``extra_headers`` override in *provider_kwargs* wins over the
+    client's default headers, as it does when the SDK builds the request.
+
+    Args:
+        client: The ``AsyncAnthropic`` instance (or a test double).
+        provider_kwargs: The step's ``provider_kwargs``, if any.
+
+    Returns:
+        The version string, or ``None`` when neither source names one.
+    """
+    extra_headers = (provider_kwargs or {}).get("extra_headers")
+    if isinstance(extra_headers, dict):
+        for key, value in extra_headers.items():
+            if isinstance(key, str) and key.lower() == "anthropic-version":
+                return value if isinstance(value, str) else None
+    headers = getattr(client, "default_headers", None)
+    if isinstance(headers, dict):
+        value = headers.get("anthropic-version")
+        if isinstance(value, str):
+            return value
+    return None
+
+
+def _api_version_accepts_temperature(api_version: str | None) -> bool:
+    """Whether *api_version* still accepts sampling parameters (#190).
+
+    An unreadable version counts as accepting: the model rule and the
+    retry-once fallback in ``complete()`` cover that case.
+    """
+    return api_version is None or api_version < _SAMPLING_REMOVED_API_VERSION
+
+
+def _is_temperature_rejection(exc: Exception) -> bool:
+    """True when a 400 says the explicit ``temperature`` was not accepted."""
+    return getattr(exc, "status_code", None) in (None, 400) and "temperature" in str(exc).lower()
+
+
+def _merge_provider_kwargs(params: dict[str, Any], provider_kwargs: dict[str, Any] | None) -> None:
+    """Merge *provider_kwargs* into *params* in place.
+
+    Top-level keys replace accrue's, except ``output_config``, which is merged
+    key by key so ``{"effort": "low"}`` keeps accrue's ``format`` (#188).  A
+    ``format`` the user passes still wins.
+
+    Args:
+        params: The request parameters accrue built.
+        provider_kwargs: The step's ``provider_kwargs``, if any.
+    """
+    if not provider_kwargs:
+        return
+    extra = dict(provider_kwargs)
+    user_output_config = extra.pop("output_config", None)
+    params.update(extra)
+    if isinstance(user_output_config, dict) and isinstance(params.get("output_config"), dict):
+        params["output_config"] = {**params["output_config"], **user_output_config}
+    elif user_output_config is not None:
+        params["output_config"] = user_output_config
+
+
 def _supports_temperature(model: str) -> bool:
     """Whether *model* accepts an explicit ``temperature`` parameter.
 
@@ -573,9 +691,9 @@ def _schema_too_complex_message(model: str, exc: Exception) -> str:
 def _temperature_hint(model: str, exc: Exception) -> str:
     """Actionable suffix for API errors caused by an unsupported ``temperature``.
 
-    Covers models newer than :func:`_supports_temperature` knows about: the raw
-    SDK message names a model capability, which reads like an API problem rather
-    than an accrue one.
+    Reached when a temperature came from ``provider_kwargs`` (realtime calls
+    retry accrue's own temperature away instead), or on batch submission: the
+    raw SDK message reads like an API problem rather than an accrue one.
 
     Args:
         model: Model the request was made against.
@@ -587,10 +705,12 @@ def _temperature_hint(model: str, exc: Exception) -> str:
     if "temperature" not in str(exc).lower():
         return ""
     return (
-        f" — the model '{model}' rejects an explicit temperature. accrue omits it "
-        "automatically for the model families known to have removed it (Claude 5, "
-        f"Claude Opus 4.7/4.8); please report '{model}' at "
-        "https://github.com/matt-house-e/accrue/issues so the check can cover it."
+        f" — the model '{model}' rejects an explicit temperature. Anthropic API "
+        f"version {_SAMPLING_REMOVED_API_VERSION} (the anthropic SDK's default from "
+        "2.0.0) accepts none on any model, and earlier versions accept none on "
+        "Claude 5 or Claude Opus 4.7/4.8. Remove any temperature set in "
+        "provider_kwargs; if accrue sent it, please report it at "
+        "https://github.com/matt-house-e/accrue/issues."
     )
 
 

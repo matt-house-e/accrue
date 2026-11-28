@@ -29,7 +29,7 @@ from accrue import Pipeline, LLMStep
 pipeline = Pipeline([
     LLMStep("analyze",
         fields={"summary": "Summarize the company"},
-        model="claude-sonnet-4-5-20250929",
+        model="claude-sonnet-5-5",
     ),
 ])
 ```
@@ -84,13 +84,13 @@ from accrue.providers import AnthropicClient
 
 LLMStep("long_report",
     fields={"report": "Write a full report"},
-    model="claude-sonnet-4-5-20250929",
+    model="claude-sonnet-5-5",
     max_tokens=32000,
     client=AnthropicClient(timeout=1800.0),
 )
 ```
 
-**Temperature:** The Claude 5 family (`claude-sonnet-5`, `claude-opus-5`, `claude-fable-5`, ...) and Claude Opus 4.7/4.8 removed the sampling parameters — sending an explicit `temperature` returns ``400 - `temperature` is deprecated for this model.`` Accrue omits the parameter for those models automatically, on both the realtime and batch paths, and the model samples at its own default of `1.0`. If the dropped value was something other than `1.0`, a warning is logged once per pipeline run, since the run is no longer sampling at the temperature you configured. Nothing to configure — but if you need low-temperature determinism, use a model that still supports it (e.g. `claude-sonnet-4-5`). To send a temperature anyway, `provider_kwargs={"temperature": ...}` still overrides.
+**Temperature:** Anthropic API version `2026-10-21`, which the `anthropic` SDK sends by default from 2.0.0, rejects `temperature` on every model (`400 - temperature: Extra inputs are not permitted`). On the older `2023-06-01` version, the Claude 5 family (`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5`, ...) and Claude Opus 4.7/4.8 reject it too. Accrue reads the version from the client and omits `temperature` wherever it would be rejected, on both the realtime and batch paths, so the model samples at its default of `1.0`. If a realtime call is still rejected for its temperature, accrue retries it once without one and omits it for that model for the rest of the run. If the dropped value was something other than `1.0`, a warning is logged once per pipeline run. To keep a lower temperature on a model that accepts one (Claude Sonnet 4.6, Opus 4.6, Haiku 4.5), pin the older version with `provider_kwargs={"extra_headers": {"anthropic-version": "2023-06-01"}}`. A `provider_kwargs={"temperature": ...}` is always sent as given.
 
 ## Google
 
@@ -185,14 +185,21 @@ For batch API support, also implement the `BatchCapableLLMClient` protocol, whic
 
 ## provider_kwargs
 
-The `provider_kwargs` parameter is an escape hatch for provider-specific features not yet exposed as first-class parameters. The dict is merged into the API call.
+The `provider_kwargs` parameter is an escape hatch for provider-specific features not yet exposed as first-class parameters. The dict is merged into the API call: its top-level keys replace accrue's, except Anthropic's `output_config`, which is merged key by key so accrue's structured-output `format` is kept.
 
 ```python
 # Anthropic extended thinking
 LLMStep("deep_analysis",
     fields={"analysis": "Detailed strategic analysis"},
-    model="claude-sonnet-4-5-20250929",
+    model="claude-sonnet-5-5",
     provider_kwargs={"thinking": {"type": "adaptive"}},
+)
+
+# Anthropic effort (merged into accrue's output_config, so the schema is kept)
+LLMStep("cheap_tagging",
+    fields={"sector": "Industry sector"},
+    model="claude-haiku-5-5",
+    provider_kwargs={"output_config": {"effort": "low"}},
 )
 
 # OpenAI reduced effort

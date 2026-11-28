@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1370,7 +1371,7 @@ class TestAnthropicTemperature:
         assert "does not accept an explicit temperature" not in caplog.text
 
     @staticmethod
-    async def _complete_raising(model, message):
+    async def _complete_raising(model, message, provider_kwargs=None):
         """Run ``complete()`` against a client whose SDK call raises *message*.
 
         Installs a dedicated mock ``anthropic`` module so the ``APIError`` class
@@ -1399,14 +1400,17 @@ class TestAnthropicTemperature:
                 model=model,
                 temperature=0.2,
                 max_tokens=1000,
+                provider_kwargs=provider_kwargs,
             )
 
     @pytest.mark.asyncio
     async def test_temperature_400_gets_an_actionable_hint(self):
-        """Models newer than the predicate knows about fail with accrue's guidance."""
+        """A temperature forced through provider_kwargs fails with accrue's guidance."""
         with pytest.raises(LLMAPIError) as exc_info:
             await self._complete_raising(
-                "claude-sonnet-9", "`temperature` is deprecated for this model."
+                "claude-sonnet-9",
+                "`temperature` is deprecated for this model.",
+                provider_kwargs={"temperature": 0.2},
             )
 
         assert "rejects an explicit temperature" in str(exc_info.value)
@@ -1429,6 +1433,255 @@ class TestAnthropicTemperature:
             )
 
         assert "rejects an explicit temperature" not in str(exc_info.value)
+
+
+# -- AnthropicClient: API version 2026-10-21 and the retry fallback (#190) ---
+
+
+def _anthropic_mock_module():
+    """A mock ``anthropic`` module whose ``APIError`` carries a status code."""
+    mock_mod = MagicMock()
+
+    class APIError(Exception):
+        def __init__(self, message, status_code=None):
+            super().__init__(message)
+            self.status_code = status_code
+
+    mock_mod.APIError = APIError
+    mock_mod.APITimeoutError = type("APITimeoutError", (APIError,), {})
+    mock_mod.RateLimitError = type("RateLimitError", (APIError,), {})
+    mock_mod.AsyncAnthropic = MagicMock()
+    return mock_mod
+
+
+def _ok_response():
+    return SimpleNamespace(
+        content=[SimpleNamespace(text='{"f1": "val"}', type="text", citations=None)],
+        usage=SimpleNamespace(input_tokens=10, output_tokens=5),
+    )
+
+
+class TestAnthropicApiVersionTemperature:
+    """#190: anthropic>=2.0 sends API version 2026-10-21, which rejects
+    ``temperature`` on every model (``temperature: Extra inputs are not permitted``)."""
+
+    REJECTION = "Error code: 400 - temperature: Extra inputs are not permitted"
+
+    @staticmethod
+    def _client(mock_mod, side_effect=None, api_version=None):
+        from accrue.steps.providers.anthropic import AnthropicClient
+
+        inner = MagicMock()
+        if api_version is not None:
+            inner.default_headers = {"anthropic-version": api_version}
+        inner.messages.create = AsyncMock(side_effect=side_effect or [_ok_response()] * 5)
+        client = AnthropicClient(api_key="test")
+        client._client = inner
+        return client
+
+    @staticmethod
+    async def _call(client, model="claude-haiku-4-5", provider_kwargs=None, temperature=0.2):
+        return await client.complete(
+            messages=[{"role": "user", "content": "hi"}],
+            model=model,
+            temperature=temperature,
+            max_tokens=1000,
+            provider_kwargs=provider_kwargs,
+        )
+
+    @pytest.mark.asyncio
+    async def test_new_api_version_sends_no_temperature_on_claude_4(self, caplog):
+        """The reported failure: claude-haiku-4-5 on the SDK's 2026-10-21 default."""
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(mock_mod, api_version="2026-10-21")
+            with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
+                await self._call(client)
+
+        call_kwargs = client._client.messages.create.call_args.kwargs
+        assert "temperature" not in call_kwargs
+        assert "extra_body" not in call_kwargs
+        assert client._client.messages.create.await_count == 1
+        assert "does not accept an explicit temperature" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_old_api_version_keeps_temperature_on_claude_4(self):
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(mock_mod, api_version="2023-06-01")
+            await self._call(client)
+
+        assert client._client.messages.create.call_args.kwargs["extra_body"] == {"temperature": 0.2}
+
+    @pytest.mark.asyncio
+    async def test_extra_headers_can_pin_the_old_api_version(self):
+        """A per-request anthropic-version override wins over the client default."""
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(mock_mod, api_version="2026-10-21")
+            await self._call(
+                client, provider_kwargs={"extra_headers": {"anthropic-version": "2023-06-01"}}
+            )
+
+        call_kwargs = client._client.messages.create.call_args.kwargs
+        assert call_kwargs["extra_body"] == {"temperature": 0.2}
+        assert call_kwargs["extra_headers"] == {"anthropic-version": "2023-06-01"}
+
+    @pytest.mark.asyncio
+    async def test_provider_kwargs_temperature_still_sent_on_new_api_version(self):
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(mock_mod, api_version="2026-10-21")
+            await self._call(client, provider_kwargs={"temperature": 0.5})
+
+        assert client._client.messages.create.call_args.kwargs["extra_body"] == {"temperature": 0.5}
+
+    @pytest.mark.asyncio
+    async def test_rejected_temperature_is_retried_once_and_remembered(self, caplog):
+        """Unreadable version: the 400 triggers one retry, then the model is known."""
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(
+                mock_mod,
+                side_effect=[
+                    mock_mod.APIError(self.REJECTION, status_code=400),
+                    _ok_response(),
+                    _ok_response(),
+                ],
+            )
+            with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
+                first = await self._call(client)
+                await self._call(client)
+
+        create = client._client.messages.create
+        assert first.content == '{"f1": "val"}'
+        assert create.await_count == 3
+        assert create.await_args_list[0].kwargs["extra_body"] == {"temperature": 0.2}
+        assert "extra_body" not in create.await_args_list[1].kwargs
+        assert "extra_body" not in create.await_args_list[2].kwargs  # remembered, no new 400
+        warnings = [r for r in caplog.records if "does not accept an explicit" in r.message]
+        assert len(warnings) == 1
+
+    @pytest.mark.asyncio
+    async def test_retry_keeps_other_extra_body_entries(self):
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(
+                mock_mod,
+                side_effect=[mock_mod.APIError(self.REJECTION, status_code=400), _ok_response()],
+            )
+            await self._call(client, provider_kwargs={"extra_body": {"foo": 1}})
+
+        create = client._client.messages.create
+        assert create.await_args_list[0].kwargs["extra_body"] == {"foo": 1, "temperature": 0.2}
+        assert create.await_args_list[1].kwargs["extra_body"] == {"foo": 1}
+
+    @pytest.mark.asyncio
+    async def test_retry_happens_only_once(self):
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(
+                mock_mod, side_effect=mock_mod.APIError(self.REJECTION, status_code=400)
+            )
+            with pytest.raises(LLMAPIError):
+                await self._call(client)
+
+        assert client._client.messages.create.await_count == 2
+
+    @pytest.mark.asyncio
+    async def test_user_temperature_is_not_retried_away(self):
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(
+                mock_mod, side_effect=mock_mod.APIError(self.REJECTION, status_code=400)
+            )
+            with pytest.raises(LLMAPIError) as exc_info:
+                await self._call(client, provider_kwargs={"temperature": 0.5})
+
+        assert client._client.messages.create.await_count == 1
+        assert "rejects an explicit temperature" in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    async def test_other_errors_mentioning_temperature_are_not_retried(self):
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = self._client(
+                mock_mod, side_effect=mock_mod.APIError("temperature overload", status_code=529)
+            )
+            with pytest.raises(LLMAPIError):
+                await self._call(client)
+
+        assert client._client.messages.create.await_count == 1
+
+    def test_reads_the_real_sdk_default_header(self):
+        """Guards the attribute the gate reads, against the installed SDK."""
+        from importlib.metadata import PackageNotFoundError, version
+
+        try:
+            version("anthropic")
+        except PackageNotFoundError:
+            pytest.skip("anthropic not installed")
+        from accrue.steps.providers.anthropic import _api_version
+
+        with patch.dict(sys.modules):
+            for name in [m for m in sys.modules if m == "anthropic" or m.startswith("anthropic.")]:
+                del sys.modules[name]
+            import anthropic
+
+            client = anthropic.AsyncAnthropic(api_key="test")
+            version = _api_version(client, None)
+
+        assert isinstance(version, str) and len(version) == 10
+
+
+class TestAnthropicOutputConfigMerge:
+    """#188: provider_kwargs output_config merges with accrue's format."""
+
+    SCHEMA = {"type": "object", "properties": {"f1": {"type": "string"}}}
+    RESPONSE_FORMAT = {"type": "json_schema", "json_schema": {"name": "r", "schema": SCHEMA}}
+
+    @pytest.mark.asyncio
+    async def test_effort_keeps_the_schema(self):
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = TestAnthropicApiVersionTemperature._client(mock_mod)
+            await client.complete(
+                messages=[{"role": "user", "content": "hi"}],
+                model="claude-sonnet-5-5",
+                temperature=None,
+                max_tokens=1000,
+                response_format=self.RESPONSE_FORMAT,
+                provider_kwargs={"output_config": {"effort": "low"}},
+            )
+
+        output_config = client._client.messages.create.call_args.kwargs["output_config"]
+        assert output_config == {
+            "format": {"type": "json_schema", "schema": self.SCHEMA},
+            "effort": "low",
+        }
+
+    @pytest.mark.asyncio
+    async def test_output_config_without_a_schema_passes_through(self):
+        mock_mod = _anthropic_mock_module()
+        with patch.dict(sys.modules, {"anthropic": mock_mod}):
+            client = TestAnthropicApiVersionTemperature._client(mock_mod)
+            await client.complete(
+                messages=[{"role": "user", "content": "hi"}],
+                model="claude-sonnet-5-5",
+                temperature=None,
+                max_tokens=1000,
+                provider_kwargs={"output_config": {"effort": "low"}},
+            )
+
+        assert client._client.messages.create.call_args.kwargs["output_config"] == {"effort": "low"}
+
+    def test_user_format_wins(self):
+        from accrue.steps.providers.anthropic import _merge_provider_kwargs
+
+        params = {"output_config": {"format": {"type": "json_schema", "schema": {}}}}
+        _merge_provider_kwargs(params, {"output_config": {"format": {"type": "custom"}}})
+
+        assert params["output_config"] == {"format": {"type": "custom"}}
 
 
 # -- GoogleClient -----------------------------------------------------------

@@ -11,7 +11,7 @@ pipeline = Pipeline([
             "counterparty": "Name of the counterparty",
             "term_months": {"prompt": "Contract term in months", "type": "Number"},
         },
-        model="claude-sonnet-4-5-20250929",
+        model="claude-sonnet-5-5",
         attachments="documents",
     ),
 ])
