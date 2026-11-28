@@ -44,6 +44,7 @@ python -m build                 # Build package
 pip install -e ".[dev]"         # Dev install
 pip install -e ".[anthropic]"   # With Anthropic provider
 pip install -e ".[google]"      # With Google provider
+pip install -e ".[docs]" && mkdocs build --strict   # Build the docs site into site/ (mkdocs serve to preview)
 ```
 
 ## Code Style
@@ -110,7 +111,11 @@ See `docs/guides/` for details.
 **When making architectural decisions or design changes, update:**
 
 1. `CLAUDE.md` — This file. Commands, style, gotchas.
-2. `docs/` — Guides, reference, and technical design.
+2. `docs/` — Guides, reference, and technical design. `docs/` is published as the site at
+   https://matt-house-e.github.io/accrue/ (`mkdocs.yml`; `.github/workflows/docs.yml` deploys
+   on push to main). A new page needs a `nav` entry in `mkdocs.yml`, and links must pass
+   `mkdocs build --strict`: link pages by relative `.md` path, and link repo files outside
+   `docs/` by absolute GitHub URL.
 3. GitHub issues — Close stale issues, update epics.
 
 **Keep status metadata out of this file.** No version numbers, test counts, or
