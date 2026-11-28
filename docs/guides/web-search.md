@@ -67,7 +67,17 @@ Anthropic takes `allowed_domains` or `blocked_domains`, not both: accrue fails t
 
 ### Sources on Gemini
 
-Gemini decides for itself whether to search. In live checks on `gemini-3.1-flash-lite`, grounded steps returned JSON with the right types but no grounding metadata, so `sources` was missing and nothing showed that a search had run. Sending a strict schema didn't change that, which is why accrue still uses JSON mode. Check `row.get("sources")` (or your own `sources_field`) before relying on a grounded Gemini step; the key is absent when there are none. `web_search()` on the same model did return sources.
+Gemini usually leaves the sources out of a JSON answer, even when it searched. A grounded step always asks for JSON, so on Gemini expect `sources` to be missing from most rows (the key is absent). A missing `sources` does not mean the model answered from memory, and the searches are billed either way. Sending a strict schema makes no difference. If you need URLs on Gemini, use `web_search()`: its answer is plain text, and Gemini returns sources with it.
+
+### Rows answered without a search
+
+Each provider lets the model decide whether to search. When it answers without searching, the row succeeds and looks like any other, so accrue logs one warning per step with the number of rows and their indices:
+
+```text
+Step 'research': 12 of 40 grounded rows show no sign of a web search, so those answers may come from the model's own knowledge (row index 0, 3, 7, 8, 11, 12, 15, 20, 22, 23, ...).
+```
+
+accrue reads this from the search calls in the OpenAI and Anthropic responses, and on Gemini 3 and 4 by asking the API to return its server-side tool calls (this adds no tokens or calls). Where it can't tell, the row isn't counted: Gemini 2.x and the `-latest` names, Vertex AI, google-genai versions without the option, requests that set `tools`, `tool_config` or `http_options` through `provider_kwargs`, and custom clients. Rows read from the cache aren't counted either, and neither is `web_search()`. A search showing up doesn't mean the answer used it.
 
 ### Long searches on Anthropic
 
@@ -177,7 +187,7 @@ Rate limits, timeouts and 5xx errors are retried twice. If the search still fail
 ## Gotchas
 
 - `grounding` and `batch=True` can't be combined on one step; accrue raises an error when the step is built. Put the search in a `web_search()` step and batch the analysis.
-- On Google, grounding falls back to JSON mode. For a strict schema with Gemini, search in a `web_search()` step and analyse without grounding.
+- On Google, grounding falls back to JSON mode, and most rows have no `sources`. For a strict schema with Gemini, search in a `web_search()` step and analyse without grounding.
 - The `sources_field` name must not match a declared field. Rename the field, or set `sources_field` to another name or `None`.
 - Grounding settings are part of the cache key, so changing them reruns the step. `sources_field` is not.
 - Google Search grounding isn't available on the Gemini API free tier for Gemini 3 and later.
