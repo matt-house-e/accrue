@@ -87,14 +87,14 @@ LLMStep("analyze", fields={...}, model="llama3", base_url="http://localhost:1143
 ## OpenAI
 
 ```python
-# Reasoning effort (o-series, gpt-5.x and later) on a realtime step (Responses API). Not for gpt-4.1.
+# Reasoning effort (o-series, gpt-5.x and later). Not for gpt-4.1.
 provider_kwargs={"reasoning": {"effort": "low"}}
 
 # Don't store requests (sensitive data)
 provider_kwargs={"store": False}
 ```
 
-Accrue doesn't send `temperature` to reasoning models, or to `chat-latest` (it rejects any value but the default). Reasoning models work with `batch=True`: accrue sends `max_completion_tokens` and no `temperature`, which the Batch API accepts (checked 2026-11-28). The catch is effort: batch goes through Chat Completions, which takes `reasoning_effort` rather than `reasoning`, and rows that fall back to realtime would then send the wrong one. So on a batch step with a reasoning model, leave effort at the model's default.
+Accrue doesn't send `temperature` to reasoning models, or to `chat-latest` (it rejects any value but the default). Reasoning models work with `batch=True`: accrue sends `max_completion_tokens` and no `temperature`, which the Batch API accepts (checked 2026-11-28). Effort works in either spelling, `reasoning` or `reasoning_effort`, on both routes (after 1.8.0; before that, leave it at the default on batch steps).
 
 ## Google
 

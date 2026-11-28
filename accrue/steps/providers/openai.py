@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import time
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -211,9 +212,13 @@ class OpenAIClient:
             if any(t.get("type") == "web_search" for t in kwargs["tools"]):
                 kwargs["include"] = ["web_search_call.action.sources"]
 
-        # Merge provider-specific kwargs (escape hatch for new features)
+        # Merge provider-specific kwargs (escape hatch for new features).  ``text``
+        # is merged key by key, so a verbosity keeps accrue's output format.
         if provider_kwargs:
-            kwargs.update(provider_kwargs)
+            extra = _to_responses_kwargs(provider_kwargs)
+            if isinstance(extra.get("text"), Mapping):
+                extra["text"] = {**kwargs.get("text", {}), **extra["text"]}
+            kwargs.update(extra)
 
         try:
             response = await client.responses.create(**kwargs)
@@ -437,7 +442,12 @@ class OpenAIClient:
                 body["response_format"] = req.response_format
             # Forward provider_kwargs into batch request body
             if req.provider_kwargs:
-                body.update(req.provider_kwargs)
+                extra = _to_chat_kwargs(req.provider_kwargs, req.model)
+                if "max_tokens" in extra or "max_completion_tokens" in extra:
+                    # The API rejects a request with both spellings of the limit.
+                    body.pop("max_tokens", None)
+                    body.pop("max_completion_tokens", None)
+                body.update(extra)
             line = {
                 "custom_id": req.custom_id,
                 "method": "POST",
@@ -799,6 +809,111 @@ def _usage(
         total_tokens=total_tokens or (input_tokens + output_tokens),
         model=model,
     )
+
+
+# Realtime uses the Responses API and batch uses Chat Completions, and a batch row can
+# fall back to realtime.  Settings the two spell differently are converted to the
+# endpoint's own spelling, so either works on both.  Anything else passes through.
+#: Chat Completions name -> where the Responses API nests it.
+_NESTED_IN_RESPONSES = {
+    "reasoning_effort": ("reasoning", "effort"),
+    "verbosity": ("text", "verbosity"),
+    "response_format": ("text", "format"),
+}
+
+
+def _put(target: dict[str, Any], key: str, value: Any, spelled: str, other: str) -> None:
+    """Set ``target[key]``, raising if it already holds a different value."""
+    if key in target and target[key] != value:
+        raise LLMAPIError(
+            f"provider_kwargs sets '{spelled}' and '{other}' to different values. They are "
+            f"two spellings of one OpenAI setting (Chat Completions, used for batch, and "
+            f"Responses, used for realtime). accrue accepts either, so keep one.",
+            retryable=False,
+        )
+    target[key] = value
+
+
+def _rename(extra: dict[str, Any], own: str, *others: str) -> None:
+    """Move any of *others* found in *extra* to *own*."""
+    for name in others:
+        if name in extra:
+            _put(extra, own, extra.pop(name), name, own)
+
+
+def _format_to_responses(value: Any) -> Any:
+    """A Chat Completions ``response_format`` as ``text.format``, keeping every key."""
+    if isinstance(value, Mapping) and isinstance(value.get("json_schema"), Mapping):
+        rest = {k: v for k, v in value.items() if k != "json_schema"}
+        return {**value["json_schema"], **rest}
+    return value
+
+
+def _format_to_chat(value: Any) -> Any:
+    """A Responses ``text.format`` as ``response_format``, keeping every key."""
+    if (
+        isinstance(value, Mapping)
+        and value.get("type") == "json_schema"
+        and "json_schema" not in value
+    ):
+        inner = {k: v for k, v in value.items() if k != "type"}
+        return {"type": "json_schema", "json_schema": inner}
+    return value
+
+
+def _to_responses_kwargs(provider_kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """*provider_kwargs* with Chat Completions spellings converted for the Responses API.
+
+    Raises:
+        LLMAPIError: When both spellings of a setting are given with different values.
+    """
+    extra = dict(provider_kwargs)
+    for chat, (parent, child) in _NESTED_IN_RESPONSES.items():
+        # An unreadable parent (an SDK sentinel, say) is left for the SDK to judge.
+        if chat not in extra or not isinstance(extra.get(parent) or {}, Mapping):
+            continue
+        nested = dict(extra.get(parent) or {})
+        value = extra.pop(chat)
+        if chat == "response_format":
+            value = _format_to_responses(value)
+        _put(nested, child, value, chat, f"{parent}.{child}")
+        extra[parent] = nested
+    _rename(extra, "max_output_tokens", "max_completion_tokens", "max_tokens")
+    return extra
+
+
+def _to_chat_kwargs(provider_kwargs: Mapping[str, Any], model: str) -> dict[str, Any]:
+    """*provider_kwargs* with Responses spellings converted for Chat Completions (batch).
+
+    What has no Chat Completions equivalent, such as ``reasoning.summary``, stays where
+    it is for the API to judge.
+
+    Raises:
+        LLMAPIError: When both spellings of a setting are given with different values.
+    """
+    extra = dict(provider_kwargs)
+    for chat, (parent, child) in _NESTED_IN_RESPONSES.items():
+        nested = extra.get(parent)
+        if nested == {}:
+            del extra[parent]  # Holds nothing, and batch has no such parameter.
+            continue
+        if not isinstance(nested, Mapping) or child not in nested:
+            continue
+        nested = dict(nested)
+        value = nested.pop(child)
+        if chat == "response_format":
+            value = _format_to_chat(value)
+        _put(extra, chat, value, f"{parent}.{child}", chat)
+        if nested:
+            extra[parent] = nested
+        else:
+            del extra[parent]
+    # Reasoning models take only max_completion_tokens (#195); others take both.
+    if not _supports_temperature(model) or "max_completion_tokens" in extra:
+        _rename(extra, "max_completion_tokens", "max_output_tokens", "max_tokens")
+    else:
+        _rename(extra, "max_tokens", "max_output_tokens")
+    return extra
 
 
 def _translate_response_format(response_format: dict[str, Any]) -> dict[str, Any]:

@@ -1,6 +1,6 @@
 """Base schema types for the Accrue pipeline."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 
 class UsageInfo(BaseModel):
@@ -59,6 +59,10 @@ class StepUsage(BaseModel):
     execution_mode: str = "realtime"
     batch_id: str | None = None
     batch_ids: list[str] = []
+
+    # Rows whose tokens are counted above but which ended in an error, so are not in
+    # rows_processed.  plan() needs them to work out tokens per row.
+    _billed_failed_rows: int = PrivateAttr(default=0)
 
     @property
     def cache_hit_rate(self) -> float:
