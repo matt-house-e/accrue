@@ -42,7 +42,8 @@ class Run:
 
 def run_step(step: LLMStep, rows: list[dict[str, Any]] | None = None, **config: Any) -> Run:
     """Run *step* alone, one row at a time, with no accrue caching or checkpoints."""
-    usages: list[UsageInfo | None] = []
+    # Row hooks run in threads, so they finish in any order: sort by row.
+    usages: list[tuple[int, UsageInfo | None]] = []
     settings: dict[str, Any] = {
         "max_workers": 1,
         "enable_caching": False,
@@ -54,9 +55,16 @@ def run_step(step: LLMStep, rows: list[dict[str, Any]] | None = None, **config: 
     result = Pipeline([step]).run(
         [dict(row) for row in (rows if rows is not None else ROWS[:1])],
         config=EnrichmentConfig(**settings),
-        hooks=EnrichmentHooks(on_row_complete=lambda event: usages.append(event.usage)),
+        hooks=EnrichmentHooks(
+            on_row_complete=lambda event: usages.append((event.row_index, event.usage))
+        ),
     )
-    return Run(list(result.data), result.errors, result.cost, usages)
+    return Run(
+        list(result.data),
+        result.errors,
+        result.cost,
+        [usage for _, usage in sorted(usages, key=lambda item: item[0])],
+    )
 
 
 def anthropic_answer(response: dict[str, Any]) -> Any:
