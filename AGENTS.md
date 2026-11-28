@@ -9,6 +9,7 @@ or `backlog`, not code.
 | `@claude` bot | Comment `@claude <ask>` on an issue, PR or review (`@claude review` for a PR review) | `.github/workflows/claude.yml` |
 | Claude PR review | Every non-draft PR from this repo (opened, push, ready, reopened); advisory, not required; Max plan via `CLAUDE_CODE_OAUTH_TOKEN` | `.github/workflows/claude-review.yml` |
 | Repo maintenance | Monthly (1st, 06:00 UTC), or run by hand. Its price sweep re-checks provider prices and deprecations and opens one PR when they changed | `.github/workflows/maintenance.yml` |
+| Record replay cassettes | Run by hand. Records chosen `tests/replay` scenarios with the real API and uploads them as an artifact; never commits | `.github/workflows/replay-record.yml` |
 | Issue triage | New issue: an accrue pipeline labels it | `accrue-triage.yml` + `.github/scripts/triage_issue.py` |
 | Private-terms check | PRs, issues, comments and reviews | `.github/workflows/private-terms.yml` |
 | Private-terms guard | Before `git commit` / `gh` writes; pre-commit | `.claude/hooks/private-terms.sh`, `.pre-commit-config.yaml` |
@@ -31,6 +32,7 @@ comment `@claude review` there. It is pinned by SHA, not `@v1` (see the file's h
   limits instead. Without the token they warn and skip; they never fall back to the API key.
 - `ANTHROPIC_API_KEY` for triage and accrue's own API calls. Triage skips
   with a warning, not a failure, when the key is missing, rejected or out of credit.
+- `OPENAI_API_KEY` and `GOOGLE_API_KEY`, with `ANTHROPIC_API_KEY`, for recording replay cassettes by hand.
 - `PRIVATE_TERMS` for the private-terms check.
 
 ## Private terms guard

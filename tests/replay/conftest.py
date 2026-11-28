@@ -6,14 +6,24 @@ import contextlib
 import importlib.metadata
 import importlib.util
 import os
+import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
-from ._cassette import Cassette, CassetteMismatch, Player, cassette_path
+from ._cassette import (
+    Cassette,
+    CassetteMismatch,
+    Player,
+    cassette_path,
+    http_modules,
+)
+from ._recorder import DEFAULT_TOKEN_CEILING, Recorder, RecordRefused, TokenBudget
+from ._redact import Redactor, contains_key, scan
 
 #: ``provider`` (the cassette's directory) to its SDK's module and distribution.
 SDKS = {
@@ -27,6 +37,48 @@ KEY_VARS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY")
 CONSTRAINTS = Path(__file__).parent / "constraints.txt"
 
 _prose_drift: list[str] = []
+_recorded: list[str] = []
+
+
+def replay_mode(env: Mapping[str, str]) -> str:
+    """``"replay"`` (the default) or ``"record"``."""
+    mode = env.get("ACCRUE_REPLAY") or "replay"
+    if mode not in ("replay", "record"):
+        raise pytest.UsageError(f"ACCRUE_REPLAY must be 'replay' or 'record', not {mode!r}")
+    return mode
+
+
+def record_refusal(env: Mapping[str, str], provider: str) -> str | None:
+    """Why *provider* cannot be recorded here, or ``None`` if it can."""
+    if env.get("CI") and env.get("ACCRUE_REPLAY_RECORD_IN_CI") != "1":
+        return "recording is refused in CI, outside the replay-record workflow"
+    key = f"{provider.upper()}_API_KEY"
+    if not env.get(key):
+        return f"recording needs {key}"
+    # Another version's recording would be skipped by every other replay.
+    return skip_reason(provider)
+
+
+#: Read once, before the fixtures that scrub keys and kill the network. Both
+#: stay empty in replay mode, so a replay cannot reach the network or a key.
+MODE = replay_mode(os.environ)
+REAL_KEYS: dict[str, str] = {}
+REAL_SENDS: dict[tuple[type, bool], Any] = {}
+if MODE == "record":
+    REAL_KEYS = {name: os.environ[name] for name in KEY_VARS if os.environ.get(name)}
+    for _module in http_modules():
+        REAL_SENDS[(_module.AsyncClient, True)] = _module.AsyncClient.send
+        REAL_SENDS[(_module.Client, False)] = _module.Client.send
+
+
+def _token_ceiling(env: Mapping[str, str]) -> int:
+    value = env.get("ACCRUE_REPLAY_TOKEN_CEILING") or str(DEFAULT_TOKEN_CEILING)
+    if not value.isdecimal():
+        raise pytest.UsageError("ACCRUE_REPLAY_TOKEN_CEILING must be a whole number")
+    return min(int(value), DEFAULT_TOKEN_CEILING)
+
+
+BUDGET = TokenBudget(_token_ceiling(os.environ) if MODE == "record" else 0)
 
 
 def strict() -> bool:
@@ -127,27 +179,76 @@ def replaying(recorded: Cassette, monkeypatch: pytest.MonkeyPatch) -> Iterator[P
         raise failure
 
 
+@contextlib.contextmanager
+def recording(name: str, expect_status: int, monkeypatch: pytest.MonkeyPatch) -> Iterator[Recorder]:
+    """Send every request to the real API, and save the conversation at the end."""
+    provider = name.split("/")[0]
+    recorder = Recorder(
+        name,
+        cassette_path(name),
+        REAL_SENDS,
+        list(REAL_KEYS.values()),
+        BUDGET,
+        expect_status=expect_status,
+        meta={
+            "sdk": {provider: installed_version(provider)},
+            "accrue_commit": _commit(),
+        },
+    )
+    failure: BaseException | None = None
+    key = f"{provider.upper()}_API_KEY"
+    with monkeypatch.context() as patch:
+        isolate_provider_env(patch, {key: REAL_KEYS[key]})
+        recorder.install(patch)
+        try:
+            yield recorder
+        except (Exception, pytest.fail.Exception, pytest.skip.Exception) as exc:
+            failure = exc
+    if failure is not None and not recorder.problems():
+        raise failure
+    try:
+        recorder.finish()
+    except RecordRefused as refused:
+        # Not chained: the original error can quote the provider unredacted.
+        raise refused from None
+    _recorded.append(f"{name}: {recorder.tokens} tokens")
+
+
+def _commit() -> str:
+    command = ["git", "-C", str(CONSTRAINTS.parent), "rev-parse", "--short=12", "HEAD"]
+    return subprocess.run(command, capture_output=True, text=True).stdout.strip()
+
+
 @pytest.fixture
 def cassette(
     _block_network, _scrub_provider_env_vars, monkeypatch
-) -> Iterator[Callable[[str], contextlib.AbstractContextManager[Player]]]:
+) -> Iterator[Callable[..., contextlib.AbstractContextManager[Any]]]:
     """Open a cassette: ``with cassette("anthropic/realtime") as tape: ...``.
 
-    The network kill stays in place; the player replaces it inside the block
-    and never holds a reference to the real ``send``.
+    Replaying, the network kill stays in place; the player replaces it inside
+    the block and never holds a reference to the real ``send``. Recording,
+    every response must have the status ``expect_status`` (200 unless given).
     """
 
     opened: list[str] = []
     entered: list[str] = []
 
     @contextlib.contextmanager
-    def enter(name: str, recorded: Cassette) -> Iterator[Player]:
+    def enter(name: str, inner: contextlib.AbstractContextManager[Any]) -> Iterator[Any]:
         entered.append(name)
-        with replaying(recorded, monkeypatch) as player:
-            yield player
+        with inner as tape:
+            yield tape
 
-    def open_cassette(name: str) -> contextlib.AbstractContextManager[Player]:
+    def open_cassette(
+        name: str, expect_status: int = 200
+    ) -> contextlib.AbstractContextManager[Any]:
         provider = name.split("/")[0]
+        if MODE == "record":
+            refusal = record_refusal({**os.environ, **REAL_KEYS}, provider)
+            if refusal is not None:
+                pytest.fail(refusal, pytrace=False)
+            opened.append(name)
+            return enter(name, recording(name, expect_status, monkeypatch))
         path = cassette_path(name)
         reason = skip_reason(provider)
         if reason is not None and not strict():
@@ -156,32 +257,48 @@ def cassette(
             pytest.fail(f"ACCRUE_REPLAY_STRICT is set and {reason}", pytrace=False)
         recorded = Cassette.load(path, name)
         opened.append(name)
-        return enter(name, recorded)
+        return enter(name, replaying(recorded, monkeypatch))
 
     yield open_cassette
     assert entered == opened, "a cassette was opened without `with`, so nothing was checked"
 
 
+def publishable(text: str, keys: list[str]) -> str:
+    """*text* with provider ids replaced, or nothing of it if that is not enough."""
+    text = Redactor().text(text)
+    if contains_key(text, keys) or scan(text):
+        return "failed while recording (details withheld: they identify the account)"
+    return text
+
+
 @pytest.hookimpl(hookwrapper=True, tryfirst=True)
 def pytest_runtest_makereport(item, call):
-    """A cassette mismatch fails the test even under ``xfail``.
+    """A mismatch or a refused recording fails the test even under ``xfail``.
 
     An expected failure is about what accrue makes of the response. Without this
-    it would also swallow a changed request.
+    it would also swallow a changed request. While recording, a failure's text
+    is cleaned: it can quote the provider, and the logs of CI are public.
     """
     report = (yield).get_result()
     exc = call.excinfo.value if call.excinfo else None
-    while exc is not None and not isinstance(exc, CassetteMismatch):
+    while exc is not None and not isinstance(exc, (CassetteMismatch, RecordRefused)):
         exc = exc.__cause__ or exc.__context__
     if exc is not None and report.outcome == "skipped":
         report.outcome = "failed"
         report.longrepr = f"{type(exc).__name__}: {exc}"
         if hasattr(report, "wasxfail"):
             del report.wasxfail
+    if MODE == "record" and report.longrepr:
+        report.longrepr = publishable(str(report.longrepr), list(REAL_KEYS.values()))
 
 
 def pytest_terminal_summary(terminalreporter):
-    """List prompt wording that no longer matches its cassette."""
+    """List wording drift after a replay, and tokens spent after a recording."""
+    if MODE == "record":
+        terminalreporter.section("replay: recorded")
+        for line in _recorded:
+            terminalreporter.write_line(line)
+        terminalreporter.write_line(f"total: {BUDGET.spent} tokens, ceiling {BUDGET.ceiling}")
     if _prose_drift:
         terminalreporter.section("replay: prompt wording drift (passes)")
         for line in _prose_drift:

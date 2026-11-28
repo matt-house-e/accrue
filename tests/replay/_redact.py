@@ -13,14 +13,23 @@ from collections.abc import Iterable, Iterator
 from typing import Any
 
 # Longest first, so ``msgbatch_`` is not read as ``msg``.
-_PREFIXES = "msgbatch|chatcmpl|srvtoolu|toolu|batch|proj|resp|file|user|msg|req|org|fc|rs"
+_PREFIXES = (
+    "msgbatch|chatcmpl|srvtoolu|wrkspc|toolu|batch|proj|resp|file|user|call|msg|req|org|fc|rs"
+)
 #: A provider id: a known prefix and a long run with a digit in it.
 _ID = re.compile(
     rf"\b({_PREFIXES})([-_])(?!REPLAY\d{{4}}(?![\w-]))(?=[\w-]*\d)[A-Za-z0-9_-]{{16,}}"
 )
 
 #: Opaque values tied to the account that made the request. Nothing reads them.
-_OPAQUE_KEYS = ("signature", "encrypted_content", "encrypted_index", "responseId")
+_OPAQUE_KEYS = (
+    "signature",
+    "thoughtSignature",
+    "thought_signature",
+    "encrypted_content",
+    "encrypted_index",
+    "responseId",
+)
 _OPAQUE = "REPLAY_OPAQUE"
 
 _HOSTS = (
@@ -29,12 +38,13 @@ _HOSTS = (
     r"|docs\.anthropic\.com|platform\.openai\.com|ai\.google\.dev)"
 )
 _FORBIDDEN = {
-    "API key": r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-]{8,}|AIza[A-Za-z0-9_\-]{20,}"
+    "API key": r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_*\-]{8,}|AIza[A-Za-z0-9_\-]{20,}"
     r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w+|AQ\.[A-Za-z0-9_\-]{20,}",
     "auth header": r"(?i)\b(?:x-api-key|x-goog-api-key|authorization|(?:set-)?cookie)\b\"?\s*:"
     r"|\bbearer\s+[\w.-]{8,}",
     "organisation id": r"(?i)\borg-(?!REPLAY\d{4}(?![\w-]))[a-z0-9]{8,}"
     r"|anthropic-organization|openai-organization",
+    "Google project": r"\bprojects/\d+",
     "UUID": r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
     "email address": r"[\w.+-]+@[\w-]+\.[\w.-]+",
     "provider id": _ID.pattern,
@@ -54,12 +64,17 @@ def _strings(value: Any) -> Iterator[str]:
             yield from _strings(item)
 
 
+def _is_opaque(owner: dict[str, Any], key: str) -> bool:
+    redacted_thinking = owner.get("type") == "redacted_thinking" and key == "data"
+    return (key in _OPAQUE_KEYS or redacted_thinking) and isinstance(owner[key], str)
+
+
 def _account_bound(value: Any) -> bool:
     if isinstance(value, list):
         return any(_account_bound(v) for v in value)
     if isinstance(value, dict):
         return any(
-            (k in _OPAQUE_KEYS and isinstance(v, str) and v != _OPAQUE) or _account_bound(v)
+            (_is_opaque(value, k) and v not in (_OPAQUE, "")) or _account_bound(v)
             for k, v in value.items()
         )
     return False
@@ -89,10 +104,15 @@ def scan(text: str) -> list[str]:
 def contains_key(text: str, keys: Iterable[str]) -> bool:
     """Whether *text* holds any of *keys*, as it is or base64-encoded."""
     for key in filter(None, keys):
-        raw = key.encode("utf-8")
-        encoded = {base64.b64encode(raw), base64.urlsafe_b64encode(raw)}
-        if key in text or any(e.decode().rstrip("=") in text for e in encoded):
+        if key in text:
             return True
+        # Inside other encoded data the key can start at any of three offsets.
+        # The first and last few characters depend on its neighbours: skip them.
+        for offset in range(3):
+            raw = b"\0" * offset + key.encode("utf-8")
+            for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                if encode(raw).decode()[4 if offset else 0 :].rstrip("=")[:-4] in text:
+                    return True
     return False
 
 
@@ -111,6 +131,20 @@ class Redactor:
         """Redact one string."""
         return _ID.sub(self._placeholder, value)
 
+    def sent(self, value: Any) -> Any:
+        """Redact a request: only ids that an earlier response returned.
+
+        Anything else that looks like an id is accrue's own text, and has to be
+        the same on every replay.
+        """
+        if isinstance(value, str):
+            return _ID.sub(lambda m: self._seen.get(m.group(0), m.group(0)), value)
+        if isinstance(value, list):
+            return [self.sent(v) for v in value]
+        if isinstance(value, dict):
+            return {k: self.sent(v) for k, v in value.items()}
+        return value
+
     def _placeholder(self, match: re.Match[str]) -> str:
         real = match.group(0)
         if real not in self._seen:
@@ -127,7 +161,7 @@ class Redactor:
             return [self.json(v) for v in value]
         if isinstance(value, dict):
             return {
-                k: _OPAQUE if k in _OPAQUE_KEYS and isinstance(v, str) else self.json(v)
+                k: (_OPAQUE if v else v) if _is_opaque(value, k) else self.json(v)
                 for k, v in value.items()
             }
         return value

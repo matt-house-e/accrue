@@ -344,7 +344,12 @@ def cassette_path(name: str) -> Path:
 
 def record_hint(name: str) -> str:
     """How to record *name*."""
-    return f"If the change is intended, re-record {name} (see tests/replay/README.md)."
+    scenario = name.split("/")[-1]
+    return (
+        "If the change is intended, re-record it:\n"
+        f'  ACCRUE_REPLAY=record pytest tests/replay -k "{scenario}"\n'
+        "or with the replay-record workflow (tests/replay/README.md)."
+    )
 
 
 # ---------------------------------------------------------------------------

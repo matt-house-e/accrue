@@ -1,0 +1,84 @@
+name: Record replay cassettes
+
+# Runs chosen replay scenarios against the real API and uploads the cassettes as
+# an artifact. It never commits or pushes: download the artifact, read every
+# file, and commit it on your branch. Guide: tests/replay/README.md.
+#
+#   gh workflow run replay-record.yml --ref <branch> -f provider=anthropic -f filter=realtime
+#   gh run download <run-id> -n cassettes -D <empty folder>
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Provider to record. Only this provider's key is used.
+        type: choice
+        options: [anthropic, openai, google]
+        required: true
+      filter:
+        description: pytest -k filter, applied to that provider's scenarios
+        type: string
+        required: true
+      token_ceiling:
+        description: Stop before this many tokens are used (at most 300000)
+        type: string
+        default: "50000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: replay-record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the SDK versions the replay job uses
+        run: pip install -e ".[all]" -c tests/replay/constraints.txt
+
+      # The artifact then holds only what this run recorded.
+      - name: Start with no cassettes
+        run: rm -rf tests/replay/cassettes
+
+      # Logs of a public repo are public, so captured output is not shown.
+      - name: Record
+        env:
+          ACCRUE_REPLAY: record
+          ACCRUE_REPLAY_RECORD_IN_CI: "1"
+          ACCRUE_REPLAY_TOKEN_CEILING: ${{ inputs.token_ceiling }}
+          PROVIDER: ${{ inputs.provider }}
+          FILTER: ${{ inputs.filter }}
+          ANTHROPIC_API_KEY: ${{ inputs.provider == 'anthropic' && secrets.ANTHROPIC_API_KEY || '' }}
+          OPENAI_API_KEY: ${{ inputs.provider == 'openai' && secrets.OPENAI_API_KEY || '' }}
+          GOOGLE_API_KEY: ${{ inputs.provider == 'google' && secrets.GOOGLE_API_KEY || '' }}
+        run: pytest "tests/replay/test_${PROVIDER}_replay.py" -k "$FILTER" --tb=short --show-capture=no
+
+      - name: Replay what was recorded, and check it is safe to publish
+        if: ${{ !cancelled() }}
+        env:
+          ACCRUE_REPLAY_STRICT: "1"
+          PROVIDER: ${{ inputs.provider }}
+          FILTER: ${{ inputs.filter }}
+        run: |
+          pytest "tests/replay/test_${PROVIDER}_replay.py" -k "$FILTER"
+          pytest tests/replay/test_cassette_hygiene.py
+
+      # A recording is saved only when it passed the hygiene scan, so it is
+      # safe to upload even when a later assertion failed.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: cassettes
+          path: tests/replay/cassettes/
+          if-no-files-found: warn
+          retention-days: 7
