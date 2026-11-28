@@ -175,6 +175,26 @@ pipeline = Pipeline([
 result = pipeline.run(companies_df)
 ```
 
+## Changing the prompt
+
+Accrue writes the prompt from your field specs, and you can read and change all of it.
+
+```python
+step = LLMStep("extract",
+    fields={...},
+    system_prompt_header="Listings come from UK office-furniture suppliers.",  # add context about the job
+    outside_knowledge=False,   # extraction: answer only from the row, never from memory
+)
+
+print(step.row_independent_system())   # the exact prompt, without calling a model
+```
+
+- `system_prompt_header` adds your context to the generated prompt. Most jobs need only this.
+- `outside_knowledge=False` is for reading values off a page. By default the model may fill a gap from what it knows, which suits research (a company name in, its industry out) but not a contract or a listing.
+- `system_prompt="..."` replaces the generated instructions with your own. Your field specs are still appended, and types and enums are still enforced.
+
+[The prompt accrue sends](docs/guides/prompts.md) shows the full default prompt and has a template to start your own from.
+
 ## Watch It Run
 
 **Accrue Watch** ([accrue-ui](https://github.com/matt-house-e/accrue-ui)) is a local dashboard for a pipeline run. It shows rows against steps as a live grid, each cell's values and errors, failures grouped by cause, and cost by step. It reads the run log accrue writes, so there's nothing else to set up. The Overview tab is at the top of this page; this is the run grid:
