@@ -1340,6 +1340,14 @@ class TestGeneratedPromptInCacheKey:
 
         assert list_key(["f"]) != list_key(["g"])
 
+        class Custom(BaseModel):
+            f: str | None = None
+
+        # With a custom schema= the schema hash does not cover the field specs.
+        base = list_key({"f": {"prompt": "p"}}, schema=Custom)
+        assert list_key({"f": {"prompt": "p", "default": None}}, schema=Custom) != base
+        assert list_key({"f": {"prompt": "p"}, "__x": {"prompt": "q"}}, schema=Custom) != base
+
     @pytest.mark.parametrize("header", ["", "Context"])
     def test_switch_cannot_collide_with_a_header(self, header):
         off = self._key(system_prompt_header=header, outside_knowledge=False)

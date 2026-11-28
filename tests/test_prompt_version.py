@@ -1,5 +1,7 @@
 """Pins the text of the generated prompt, so a wording change is a decision about the cache.
 
+Covers what ``build_prompt`` writes, not the message ``LLMStep`` sends to retry a bad response.
+
 Regenerate with ``python -m tests.test_prompt_version --update``.
 """
 
@@ -27,6 +29,7 @@ EVERY_KEY = {
     "b": FieldSpec(prompt="p", enum=["x", "y"], default=None),
     "c": FieldSpec(prompt="p", enum=["x", "y"], default="unknown"),
 }
+NULLABLE = {"f": FieldSpec(prompt="p", default=None)}
 DEFAULT_ONLY = {"f": FieldSpec(prompt="p", default="none")}
 
 
@@ -36,6 +39,8 @@ def _generated_text() -> str:
         "plain": (PLAIN, {}),
         "plain, structured outputs": (PLAIN, {"structured_outputs": True}),
         "default": (DEFAULT_ONLY, {}),
+        "nullable default": (NULLABLE, {}),
+        "default, outside_knowledge=False": (DEFAULT_ONLY, {"outside_knowledge": False}),
         "every key, structured outputs": (EVERY_KEY, {"structured_outputs": True}),
         "header": (PLAIN, {"system_prompt_header": "Context here."}),
         "outside_knowledge=False": (PLAIN, {"outside_knowledge": False}),
