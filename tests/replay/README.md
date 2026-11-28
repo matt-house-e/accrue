@@ -61,5 +61,56 @@ accrue makes of a response, never about the request.
 total. This is a public repo: prompts and rows are invented, and nothing that identifies
 an account is stored. `test_cassette_hygiene.py` checks every file.
 
+Each file's `meta` says when, with which SDK and API version, and from which accrue
+commit it was recorded, and how many tokens that took.
+
 A 429 or 5xx cannot be provoked on demand, so those responses may be hand-written. They
 carry `"synthetic": true` and are counted in the hygiene test. Nothing else is synthetic.
+
+## Record
+
+A scenario is a test in `test_<provider>_replay.py` that opens its cassette and runs a
+pipeline inside the block:
+
+```python
+def test_realtime(cassette):
+    with cassette("anthropic/realtime") as tape:
+        result = run_step(...)
+    assert "temperature" not in tape.requests[0].raw
+```
+
+Give the test the scenario's name, so `-k` finds it. Assert the keys that matter by
+name, and compare usage with the recorded `usage` objects in `tape.responses`. A request
+the API accepts but that is still wrong would otherwise be blessed by the next recording.
+A model family an adapter special-cases, or the docs recommend, needs a scenario.
+
+Recording calls the real API and costs money. Use the cheapest model that shows the
+behaviour, a few rows and a low `max_tokens`.
+
+With the workflow, which uses the repository's keys. Push the branch, then:
+
+```bash
+gh workflow run replay-record.yml --ref <branch> -f provider=anthropic -f filter=realtime
+gh run download <run-id> -n cassettes -D <an empty folder>
+```
+
+It commits nothing. Read every file you downloaded, copy them to
+`tests/replay/cassettes/` and commit them. Or locally, with a key of your own:
+
+```bash
+ACCRUE_REPLAY=record pytest tests/replay -k realtime
+git diff tests/replay/cassettes
+```
+
+The recorder
+
+- refuses to save unless every response has the expected status (200, or
+  `cassette(name, expect_status=400)`), so a rejected request cannot be blessed;
+- stores only the pinned headers, replaces provider ids with placeholders, and refuses to
+  save a file that holds a key or fails the hygiene scan;
+- sends a key only to its provider's own host;
+- stops at a token ceiling (300,000, or lower with `ACCRUE_REPLAY_TOKEN_CEILING`);
+- does not run when `CI` is set, except in the workflow.
+
+A prompt cache lives for at least five minutes. Wait that long before re-recording a
+caching scenario, or its first row reads the cache instead of writing it.
