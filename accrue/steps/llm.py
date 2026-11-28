@@ -830,6 +830,7 @@ class LLMStep:
             last_parse_error: BaseException | None = None
             content: str = ""
             call_t0 = time.monotonic()
+            searched: list[bool | None] = []
 
             try:
                 # An LLMAPIError from complete() is not caught here; it falls
@@ -859,6 +860,7 @@ class LLMStep:
                             )
                         raise
 
+                    searched.append(getattr(response, "_searched", None))
                     try:
                         result = self.parse_response(response)
                     except (json.JSONDecodeError, ValidationError) as exc:
@@ -911,6 +913,12 @@ class LLMStep:
                     # Enrich metadata with retry info
                     result.metadata["attempts"] = total_attempts
                     result.metadata["api_retries"] = api_attempt
+                    # A parse retry answers from the same conversation, so a
+                    # search in any of its calls counts.  Unknown stays unknown.
+                    if self._grounding_config is not None:
+                        result.metadata["searched"] = (
+                            True if True in searched else None if None in searched else False
+                        )
                     return result
 
                 # All parse retries exhausted
