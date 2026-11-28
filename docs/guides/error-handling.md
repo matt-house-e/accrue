@@ -52,21 +52,21 @@ print(f"Success rate: {result.success_rate:.1%}")
 
 ```python
 result.row_status
-#    extract  verify
-# 0       ok      ok
-# 1    error      ok
-# 2       ok skipped
+#    extract   verify
+# 0       ok       ok
+# 1    error  skipped
+# 2       ok  skipped
 ```
 
 | Value | Meaning |
 |-------|---------|
 | `"ok"` | The step produced values for this row: freshly, from the cache, or from the checkpoint. |
 | `"error"` | The step raised after retries, or the checkpoint still records the cell as failed. |
-| `"skipped"` | A `run_if` / `skip_if` predicate skipped the row. Its fields hold their FieldSpec defaults (or `None`). |
+| `"skipped"` | The step did not run on this row. Either a `run_if` / `skip_if` predicate skipped it (its fields hold their FieldSpec defaults, or `None`), or a step it depends on ended `"error"` or `"skipped"` on the row (its fields are `None`). See [below](#dependents-of-a-failed-cell-are-skipped). |
 
 These are the same values as `row_complete.status` in the [run log](run-log.md). A cache hit is `"ok"`: where a value came from is a separate fact, reported by `RowCompleteEvent.from_cache` and `StepUsage.cache_hits`.
 
-**Filter on the row, not the step.** A dependent step still runs on a row whose upstream cell failed. It receives `None` for the failed step's fields, and it can return a perfectly valid-looking value computed from nothing. That cell reads `"ok"`, because the dependent step itself did not raise. To get the rows you can trust:
+**Filter on the row, not the step.** A failure shows up as `"error"` only in the step that raised. Its dependents read `"skipped"`. To get the rows without a failure:
 
 ```python
 ok = ~result.row_status.eq("error").any(axis=1)
@@ -80,6 +80,30 @@ result.data.join(result.row_status.add_prefix("status_")).to_csv("out.csv", inde
 ```
 
 After [`retry_failed()`](caching.md#retrying-failed-cells), `row_status` still covers the whole dataset. Cells served from the checkpoint keep the outcome recorded for them. So a failure you left out with `rows=` / `steps=` reads `"error"` even though it is not in that pass's `result.errors`.
+
+### Dependents of a failed cell are skipped
+
+When a step errors on a row, every step that lists it in `depends_on` is skipped for that row. The same goes for a step that a predicate skipped. The skipped step is never called, so an `LLMStep` dependent does not make a paid call on missing inputs. Its fields are `None`, not FieldSpec defaults, because a default is the answer for "not applicable", not for "unknown". The cell reads `"skipped"` in `row_status` and in the run log. It is not added to `result.errors`: the error is reported once, by the step that raised.
+
+The skip runs all the way down the chain. If `extract` fails on row 1, `verify` (which depends on `extract`) is skipped there, so `summarise` (which depends on `verify`) is skipped too. A step with no `depends_on` path to the failure still runs.
+
+The check comes before the step's `run_if` / `skip_if` predicate and before the cache, so a blocked row is never read from or written to the cache. A failed cell is never cached either, so a rerun blocks the dependent again until the upstream succeeds. [`retry_failed()`](caching.md#retrying-failed-cells) re-runs the dependents of every cell it heals, so a healed upstream un-skips them.
+
+**Opting out.** A step that wants to see the failure, such as a logger or a fallback, can run anyway:
+
+```python
+FunctionStep(
+    "fallback",
+    fn=use_backup_source,
+    fields=["value"],
+    depends_on=["extract"],
+    run_on_upstream_error=True,  # runs on every row; failed upstream fields arrive as None
+)
+```
+
+With `run_on_upstream_error=True` the step runs on every row and its `run_if` / `skip_if` predicate is evaluated as usual. It receives `None` for the failed step's fields. If it succeeds, its cell reads `"ok"`, so its own dependents run. `LLMStep` takes the same argument. A custom `Step` can set a `run_on_upstream_error` attribute; without one it gets the default.
+
+The rule works at the step level: accrue knows which steps a step depends on, not which fields it reads. A step that depends on two others is skipped when either of them failed on the row.
 
 ### Missing values stay `None`
 

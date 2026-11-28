@@ -90,6 +90,32 @@ def _build_skip_values(step: Any) -> dict[str, Any]:
     return values
 
 
+#: Upstream outcomes that block a dependent cell (#167).
+_BLOCKING_STATUSES = frozenset({"error", "skipped"})
+
+
+def _upstream_blocked_rows(step: Any, row_status: dict[str, list[str]], num_rows: int) -> set[int]:
+    """Rows where a step must not run because an upstream cell produced no value.
+
+    A row is blocked when any step in ``step.depends_on`` ended ``"error"`` or
+    ``"skipped"`` on it (#167): running the dependent there would feed it
+    ``None`` inputs, and for an ``LLMStep`` that is a paid call on nothing.
+    Blocking propagates, because a blocked cell reads ``"skipped"`` and so
+    blocks its own dependents in turn.  A step with
+    ``run_on_upstream_error=True`` opts out and gets an empty set.  An
+    upstream with no recorded outcome counts as ``"ok"``.
+    """
+    if getattr(step, "run_on_upstream_error", False):
+        return set()
+    blocked: set[int] = set()
+    for dep in step.depends_on:
+        cells = row_status.get(dep)
+        if not cells:
+            continue
+        blocked.update(i for i, cell in enumerate(cells[:num_rows]) if cell in _BLOCKING_STATUSES)
+    return blocked
+
+
 def _record_row_status(
     row_status: dict[str, list[str]],
     step_name: str,
@@ -273,9 +299,11 @@ class PipelineResult:
             ``"ok"`` (the step produced values, fresh or from cache or
             checkpoint), ``"error"`` (it raised, or the checkpoint still
             records it as failed), or ``"skipped"`` (``run_if`` /
-            ``skip_if``).  Covers the whole dataset, including after
-            :meth:`Pipeline.retry_failed`.  A row is trustworthy only when no
-            step errored — dependents still run on a failed upstream cell::
+            ``skip_if``, or a step it depends on ended ``"error"`` or
+            ``"skipped"`` on that row; see ``run_on_upstream_error``).
+            Covers the whole dataset, including after
+            :meth:`Pipeline.retry_failed`.  A row holds a failure when any of
+            its cells errored::
 
                 ok = ~result.row_status.eq("error").any(axis=1)
     """
@@ -1397,7 +1425,9 @@ class Pipeline:
                 outcome (``"ok"`` / ``"error"`` / ``"skipped"``).  Seed it with
                 the recorded outcome of checkpointed steps; every cell this
                 call executes is overwritten with its fresh outcome, and a step
-                with no seed starts as all ``"ok"``.
+                with no seed starts as all ``"ok"``.  The seed also decides
+                which rows a dependent of a checkpointed step skips (#167); a
+                checkpointed step with no seed counts as ``"ok"`` everywhere.
 
         Returns:
             Tuple of (accumulated results, row errors, cost summary,
@@ -1405,6 +1435,11 @@ class Pipeline:
         """
         hooks = hooks or EnrichmentHooks()
         step_elapsed: dict[str, float] = {}
+        # Per-cell outcomes are always tracked: a step skips the rows its
+        # upstream failed or skipped on (#167), which needs them even when
+        # the caller does not ask for them back.
+        if row_status is None:
+            row_status = {}
 
         max_workers = config.max_workers if config is not None else 3
         on_error = config.on_error if config is not None else "continue"
@@ -1471,6 +1506,13 @@ class Pipeline:
                 # step runs.  The checkpoint needs them: a retried cell that
                 # got skipped produced no result, so it is not healed.
                 skipped_by_step: dict[str, set[int]] = {name: set() for name in steps_to_run}
+                # Rows each step must not run on because a step it depends
+                # on errored or was skipped there (#167).  Dependencies sit
+                # in earlier levels, so their outcomes are already recorded.
+                blocked_by_step: dict[str, set[int]] = {
+                    name: _upstream_blocked_rows(self._step_map[name], row_status, num_rows)
+                    for name in steps_to_run
+                }
 
                 level_coros = [
                     self._execute_step(
@@ -1493,6 +1535,7 @@ class Pipeline:
                             step_values.get(step_name) if step_name in retry_map else None
                         ),
                         skipped_rows=skipped_by_step[step_name],
+                        blocked_rows=blocked_by_step[step_name],
                         capture=capture,
                     )
                     for step_name in steps_to_run
@@ -1521,15 +1564,14 @@ class Pipeline:
                     all_errors.extend(step_errors)
                     errors_by_step[step_name] = step_errors
                     step_elapsed[step_name] = elapsed_s
-                    if row_status is not None:
-                        _record_row_status(
-                            row_status,
-                            step_name,
-                            num_rows,
-                            ran=retry_map.get(step_name),
-                            errored={e.row_index for e in step_errors},
-                            skipped=skipped_by_step[step_name],
-                        )
+                    _record_row_status(
+                        row_status,
+                        step_name,
+                        num_rows,
+                        ran=retry_map.get(step_name),
+                        errored={e.row_index for e in step_errors},
+                        skipped=skipped_by_step[step_name],
+                    )
                     if usage:
                         step_usage_map[step_name] = usage
 
@@ -1577,9 +1619,8 @@ class Pipeline:
 
         step_bar.close()
 
-        if row_status is not None:
-            for name in self.step_names:
-                row_status.setdefault(name, ["ok"] * num_rows)
+        for name in self.step_names:
+            row_status.setdefault(name, ["ok"] * num_rows)
 
         # Merge all step results in execution order
         accumulated: list[dict[str, Any]] = [{} for _ in range(num_rows)]
@@ -1619,6 +1660,7 @@ class Pipeline:
         only_rows: list[int] | None = None,
         seed_results: list[dict[str, Any]] | None = None,
         skipped_rows: set[int] | None = None,
+        blocked_rows: set[int] | None = None,
         capture: str = "metadata",
     ) -> tuple[list[RowError], StepUsage | None, float]:
         """Execute a single step across all rows concurrently.
@@ -1644,7 +1686,12 @@ class Pipeline:
                 ``only_rows`` so untouched rows keep their checkpointed value.
             skipped_rows: Mutable set the step records ``run_if``/``skip_if``
                 skips into, so the caller can tell a skipped cell from an
-                executed one.
+                executed one.  Upstream-blocked rows are recorded here too.
+            blocked_rows: Rows to skip because a step this one depends on
+                errored or was skipped there (#167).  Checked before the
+                predicate and the cache: the step is never invoked, its
+                fields are ``None`` (not FieldSpec defaults), and the cell
+                counts as skipped.
 
         Returns:
             Tuple of (row errors, aggregated StepUsage or None, elapsed seconds).
@@ -1668,6 +1715,7 @@ class Pipeline:
                 only_rows=only_rows,
                 seed_results=seed_results,
                 skipped_rows=skipped_rows,
+                blocked_rows=blocked_rows,
                 capture=capture,
             )
 
@@ -1716,6 +1764,16 @@ class Pipeline:
                 # Per-row wall clock, excluding queue/semaphore wait (#128)
                 row_t0 = _time.monotonic()
                 try:
+                    # An upstream cell failed or was skipped: no inputs, no
+                    # call (#167).  Ahead of the predicate, which would see
+                    # the same missing values, and of the cache.
+                    if blocked_rows and idx in blocked_rows:
+                        rows_skipped += 1
+                        row_was_skipped[idx] = True
+                        if skipped_rows is not None:
+                            skipped_rows.add(idx)
+                        return StepResult(values={f: None for f in step.fields})
+
                     # Gather prior results from dependency steps
                     prior: dict[str, Any] = {}
                     for dep_name in step.depends_on:
@@ -1994,12 +2052,15 @@ class Pipeline:
         only_rows: list[int] | None = None,
         seed_results: list[dict[str, Any]] | None = None,
         skipped_rows: set[int] | None = None,
+        blocked_rows: set[int] | None = None,
         capture: str = "metadata",
     ) -> tuple[list[RowError], StepUsage | None, float]:
         """Execute a batch-eligible LLMStep via the provider Batch API.
 
         ``only_rows`` / ``seed_results`` restrict the batch to a set of failed
-        cells on a retry run (#129), exactly as in :meth:`_execute_step`.
+        cells on a retry run (#129), and ``blocked_rows`` keeps rows whose
+        upstream failed or was skipped out of the batch (#167), exactly as
+        in :meth:`_execute_step`.
 
         Flow:
           1. Classify rows: skipped / cached / uncached
@@ -2080,6 +2141,17 @@ class Pipeline:
         cache_keys: dict[int, str | None] = {}
 
         for idx in target_rows:
+            # Upstream failed or was skipped on this row: leave it out of the
+            # batch entirely (#167).
+            if blocked_rows and idx in blocked_rows:
+                rows_skipped += 1
+                row_was_skipped[idx] = True
+                if skipped_rows is not None:
+                    skipped_rows.add(idx)
+                results[idx] = {f: None for f in step.fields}
+                row_bar.update(1)
+                continue
+
             # Gather prior results
             prior: dict[str, Any] = {}
             for dep_name in step.depends_on:

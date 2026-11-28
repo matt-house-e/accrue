@@ -4,7 +4,10 @@ Deterministic steps only — FunctionSteps plus a mocked batch client — so no
 network and no API keys.  The scenario the feature exists for: an upstream
 step errors on one row, a dependent FunctionStep returns a string ``flag``
 for that row and ``None`` for the good rows, and the caller has to tell from
-the result which rows are good and which are flagged.
+the result which rows are good and which are flagged.  Since #167 the
+dependent is skipped on the failed row by default; the None-preservation
+tests opt it back in with ``run_on_upstream_error=True`` to reproduce the
+mixed string/None column.
 """
 
 from __future__ import annotations
@@ -34,8 +37,8 @@ def _extract(ctx):
 
 
 def _verify(ctx):
-    # Mirrors a downstream verify step: a flag only when the upstream value is
-    # missing, None for every good row.
+    # An "emptiness guard": a flag only when the upstream value is missing,
+    # None for every good row.
     value = ctx.prior_results.get("value")
     return {"flag": None if value else "nothing extracted", "checked": True}
 
@@ -78,7 +81,12 @@ class TestRowStatus:
         assert list(result.row_status.columns) == ["extract", "verify"]
         assert list(result.row_status.index) == ["a", "b", "c", "d"]
         assert result.row_status["extract"].tolist() == ["ok", "error", "ok", "ok"]
-        # Dependents still run on a failed upstream cell — they did not raise.
+        # The dependent is skipped on the failed upstream cell (#167).
+        assert result.row_status["verify"].tolist() == ["ok", "skipped", "ok", "ok"]
+
+    def test_opted_out_dependent_runs_on_failed_upstream(self):
+        result = _pipeline(run_on_upstream_error=True).run(_df(), config=_config())
+        # It ran and did not raise, so the cell reads ok.
         assert result.row_status["verify"].tolist() == ["ok"] * 4
 
     def test_row_level_ok_answers_which_rows_to_trust(self):
@@ -87,7 +95,7 @@ class TestRowStatus:
 
         good = result.data[ok]
         assert good["idx"].tolist() == [0, 2, 3]
-        # The downstream check, written the obvious way, now gives the right answer.
+        # The flag check, written the obvious way, gives the right answer.
         assert not any(bool(flag) for flag in good["flag"])
 
     def test_list_input_gets_a_positional_frame(self):
@@ -103,15 +111,15 @@ class TestRowStatus:
         pipeline = _pipeline(run_if=lambda row, prior: row["idx"] != 3)
         result = pipeline.run(_df(), config=_config())
 
-        assert result.row_status["verify"].tolist() == ["ok", "ok", "ok", "skipped"]
+        assert result.row_status["verify"].tolist() == ["ok", "skipped", "ok", "skipped"]
 
     def test_cache_hit_is_ok(self, tmp_path: Path):
         config = _config(enable_caching=True, cache_dir=str(tmp_path / "cache"))
         _pipeline().run(_df(), config=config)
         second = _pipeline().run(_df(), config=config)
 
-        assert second.cost.steps["verify"].cache_hits == 4
-        assert second.row_status["verify"].tolist() == ["ok"] * 4
+        assert second.cost.steps["verify"].cache_hits == 3
+        assert second.row_status["verify"].tolist() == ["ok", "skipped", "ok", "ok"]
 
     def test_data_is_unchanged_by_status(self):
         result = _pipeline().run(_df(), config=_config())
@@ -133,7 +141,7 @@ class TestRowStatus:
 
 class TestNonePreserved:
     def test_none_survives_next_to_strings(self):
-        result = _pipeline().run(_df(), config=_config())
+        result = _pipeline(run_on_upstream_error=True).run(_df(), config=_config())
 
         flags = result.data["flag"].tolist()
         assert flags[FAILING_ROW] == "nothing extracted"
@@ -142,8 +150,9 @@ class TestNonePreserved:
         assert result.data["value"].tolist()[FAILING_ROW] is None
 
     def test_dataframe_and_list_paths_agree(self):
-        df_out = _pipeline().run(_df(), config=_config()).data
-        list_out = _pipeline().run([{"idx": i} for i in range(4)], config=_config()).data
+        pipeline = _pipeline(run_on_upstream_error=True)
+        df_out = pipeline.run(_df(), config=_config()).data
+        list_out = pipeline.run([{"idx": i} for i in range(4)], config=_config()).data
 
         assert df_out.to_dict(orient="records") == list_out
 
@@ -225,7 +234,8 @@ class TestRowStatusAcrossRetry:
 
         (cp_file,) = (tmp_path / "cp").glob("*_checkpoint.json")
         payload = json.loads(cp_file.read_text())
-        assert payload["row_skipped"] == {"verify": [3]}
+        # Row 1 is skipped because extract failed there (#167), row 3 by run_if.
+        assert payload["row_skipped"] == {"verify": [1, 3]}
 
     def test_old_checkpoint_without_row_skipped_still_loads(self, tmp_path: Path, monkeypatch):
         config = _cp_config(tmp_path)

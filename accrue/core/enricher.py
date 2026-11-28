@@ -181,6 +181,9 @@ class Enricher:
                 on_partial_checkpoint=on_partial_checkpoint,
                 hooks=self._hooks,
                 retry_cells=retry_cells,
+                # Checkpointed outcomes decide which rows a dependent of a
+                # resumed step skips (#167).
+                row_status=session.prior_row_status(len(rows)),
             )
         finally:
             if cache_manager is not None:

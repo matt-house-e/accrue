@@ -29,6 +29,7 @@ class FunctionStep:
         cache_version: str | None = None,
         run_if: Callable[..., Any] | None = None,
         skip_if: Callable[..., Any] | None = None,
+        run_on_upstream_error: bool = False,
     ):
         """Configure a function-based pipeline step.
 
@@ -49,6 +50,13 @@ class FunctionStep:
             skip_if: Predicate ``(row, prior_results) -> bool``.  When set,
                 the step is skipped for rows where the predicate returns True.
                 Mutually exclusive with ``run_if``.
+            run_on_upstream_error: Run this step on a row even when a step
+                it ``depends_on`` ended ``"error"`` or ``"skipped"`` there.
+                By default (``False``) such a row is skipped: the step is
+                not invoked, its fields are ``None``, and the cell reads
+                ``"skipped"`` in ``row_status``.  Set ``True`` for steps
+                that handle missing inputs on purpose (logging, fallbacks);
+                they receive ``None`` for the failed step's fields.
         """
         if run_if is not None and skip_if is not None:
             raise PipelineError(
@@ -63,6 +71,7 @@ class FunctionStep:
         self.cache_version = cache_version
         self.run_if = run_if
         self.skip_if = skip_if
+        self.run_on_upstream_error = run_on_upstream_error
         self._is_async = asyncio.iscoroutinefunction(fn)
 
     async def run(self, ctx: StepContext) -> StepResult:

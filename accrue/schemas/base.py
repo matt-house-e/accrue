@@ -31,7 +31,8 @@ class StepUsage(BaseModel):
         completion_tokens: Total completion tokens across all rows.
         total_tokens: Sum of prompt, completion, and cache tokens.
         rows_processed: Number of rows executed (cache hits + misses).
-        rows_skipped: Rows skipped by ``run_if``/``skip_if`` predicates.
+        rows_skipped: Rows skipped by ``run_if``/``skip_if`` predicates, or
+            because a step this one depends on errored or was skipped there.
         model: Model identifier used by this step.
         cache_hits: Rows served from the SQLite cache.
         cache_misses: Rows that required a fresh LLM/function call.

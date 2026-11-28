@@ -123,7 +123,8 @@ class TestRetryReExecutesOnlyFailedCells:
         assert {e.row_index for e in first.errors} == {1, 3}
         assert tracker.count("normalize") == 5
         assert tracker.count("score") == 5
-        assert tracker.count("flag") == 5
+        # flag skips the rows score failed on (#167) instead of running on None.
+        assert tracker.rows("flag") == [0, 2, 4]
         # The checkpoint survives a run that left failures — it is what the
         # retry reads.
         assert len(_checkpoint_files(tmp_path)) == 1
@@ -276,7 +277,10 @@ class TestDownstreamCascade:
 
         first = pipeline.run(data, config=config)
         assert len(first.errors) == 1
-        assert first.data[2]["c_out"] == 1, "computed from the poisoned default"
+        # b and c skip row 2 rather than compute from a missing value (#167).
+        assert first.data[2]["b_out"] is None
+        assert first.data[2]["c_out"] is None
+        assert first.row_status.loc[2].tolist() == ["error", "skipped", "skipped"]
 
         tracker.reset()
         tracker.failing.clear()

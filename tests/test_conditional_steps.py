@@ -634,8 +634,8 @@ class TestAsyncPredicates:
 
 class TestMultiStepIntegration:
     @pytest.mark.asyncio
-    async def test_skipped_values_visible_to_downstream(self):
-        """Downstream steps see None/defaults from skipped rows in prior_results."""
+    async def test_skipped_upstream_skips_downstream(self):
+        """A dependent of a skipped cell is skipped too, not run on None (#167)."""
         pipeline = Pipeline(
             [
                 FunctionStep(
@@ -659,6 +659,37 @@ class TestMultiStepIntegration:
             ]
         )
         # Row 0: classify ran → label="relevant" → detail sees it
+        assert result.data[0]["info"] == "label was relevant"
+        # Row 1: classify skipped → detail skipped as well
+        assert result.data[1]["info"] is None
+        assert result.row_status["detail"].tolist() == ["ok", "skipped"]
+
+    @pytest.mark.asyncio
+    async def test_skipped_values_visible_to_opted_out_downstream(self):
+        """``run_on_upstream_error=True``: the dependent runs and sees the skip value."""
+        pipeline = Pipeline(
+            [
+                FunctionStep(
+                    "classify",
+                    fn=lambda ctx: {"label": "relevant"},
+                    fields=["label"],
+                    run_if=lambda row, prior: row["score"] > 5,
+                ),
+                FunctionStep(
+                    "detail",
+                    fn=lambda ctx: {"info": f"label was {ctx.prior_results.get('label')}"},
+                    fields=["info"],
+                    depends_on=["classify"],
+                    run_on_upstream_error=True,
+                ),
+            ]
+        )
+        result = await pipeline.run_async(
+            [
+                {"score": 10},
+                {"score": 1},
+            ]
+        )
         assert result.data[0]["info"] == "label was relevant"
         # Row 1: classify skipped → label=None → detail sees None
         assert result.data[1]["info"] == "label was None"

@@ -90,7 +90,7 @@ Fired after each individual row completes within a step.
 | `values` | `dict[str, Any]` | Enrichment values produced |
 | `error` | `BaseException \| None` | Error if the row failed |
 | `from_cache` | `bool` | Whether the result came from cache |
-| `skipped` | `bool` | Whether the row was skipped by `run_if`/`skip_if` |
+| `skipped` | `bool` | Whether the row was skipped: by `run_if`/`skip_if`, or because a step it depends on errored or was skipped on the row (`values` is then all `None`) |
 | `usage` | `UsageInfo \| None` | Per-row token usage when available (realtime LLM rows); `None` for function steps, cache hits, skipped rows, and batch mode |
 | `elapsed_ms` | `float \| None` | Wall-clock milliseconds for this row (excludes queue wait); `None` in batch mode |
 

@@ -62,6 +62,10 @@ def build_pipeline() -> Pipeline:
                 fields=["flagged"],
                 depends_on=["score"],
                 run_if=lambda row, prior: row["company"] != f"company-{SKIP_ROW:02d}",
+                # Keeps the published fixture stable across #167: without it
+                # 'flag' would skip ERROR_ROW too, and accrue-ui's contract
+                # tests expect exactly one skipped row.
+                run_on_upstream_error=True,
             ),
         ]
     )

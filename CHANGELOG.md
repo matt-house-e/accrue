@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+> **Behaviour change.** A step no longer runs on a row where a step it `depends_on` ended `"error"` or `"skipped"`. It used to run there with `None` inputs; for an `LLMStep` that was a paid call on nothing. To keep the old behaviour for a step, pass `run_on_upstream_error=True`. This includes dependents of a step that a `run_if` / `skip_if` predicate skipped: they used to run on the skip defaults and are now skipped too.
+
+### Added
+- **`run_on_upstream_error=` on `LLMStep` and `FunctionStep`** (default `False`). With `True`, the step runs on every row, as before 1.6.0, with `None` for a failed step's fields, and its `run_if` / `skip_if` predicate is evaluated as usual. Use it for steps that handle missing inputs on purpose, such as logging or fallbacks. A custom `Step` can set the attribute; without it the step gets the default. See `docs/guides/error-handling.md#dependents-of-a-failed-cell-are-skipped`. (#167)
+
+### Changed
+- **Dependents skip a row whose upstream step failed or was skipped there.** If any step in a step's `depends_on` ended `"error"` or `"skipped"` on a row, the step is not invoked for that row. Its fields are `None` (not FieldSpec defaults, which mean "not applicable" rather than "unknown"), and the cell reads `"skipped"` in `PipelineResult.row_status`, in `RowCompleteEvent.skipped`, and in the run log's `row_complete.status`. It counts in `StepUsage.rows_skipped` and is not added to `result.errors`, so each failure is reported once, by the step that raised. The skip carries down the chain: when A fails, B (which depends on A) is skipped, so C (which depends on B) is skipped too. The rule is per step, not per field. (#167)
+  - The check comes before the step's `run_if` / `skip_if` predicate and before the cache, so a blocked row is never read from or written to the cache. On the batch path, blocked rows are left out of the submitted batch; if every row is blocked, no batch is submitted.
+  - `retry_failed()` already re-runs the dependents of every cell it heals, so a healed upstream un-skips them. If it fails again, they stay skipped. On checkpoint resume (`run()` or `Enricher`), the outcome recorded for a checkpointed step decides which rows its dependents skip. Checkpoints from before 1.5.0 record no skips, so only their errors block.
+  - `merge_runs()` is unchanged: a row with an error in a run was already left out of that run's votes.
+  - The golden run-log fixture `tests/fixtures/run_small.jsonl` is unchanged. Its `flag` step sets `run_on_upstream_error=True`, so the fixture still has exactly one skipped row.
+- **Development status is now `4 - Beta`** in the package classifiers, from `5 - Production/Stable`.
+
 ### Fixed
 - **Run-log prompt sidecar on Windows.** The sidecar and the main run log were opened in text mode with newline translation, so on Windows every `\n` was written as `\r\n` while `prompt_ref` offsets counted one byte per line. Every `prompt_ref` after the first then pointed at the wrong bytes and `read_prompt_ref` failed with a `JSONDecodeError`. Both files are now written LF-only on every platform. (#137)
 - **`overwrite_fields=False` is honoured for `list[dict]` input.** The default config preserves existing values, but only the DataFrame path checked it. With `list[dict]` input, every produced field was written over the row, including the `None` from a failed or skipped cell. Both containers now share one merge rule, applied to normal runs, cache hits, checkpoint resume and `retry_failed()`. (#148)
@@ -14,9 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Every produced field is written to every row. Where a row's result lacks a field, the row gets `None`, as the DataFrame column always did. With `overwrite_fields=True` this replaces the row's existing value, whereas list input used to keep it. It only happens when a step leaves out a field it declares.
   - The DataFrame merge no longer raises when an existing object cell holds a numpy array. That cell is kept.
 - **`examples/quickstart.py` no longer crashes** printing its results: list input returns a list, so it now wraps them in a DataFrame first.
-
-### Changed
-- **Development status is now `4 - Beta`** in the package classifiers, from `5 - Production/Stable`.
 
 ## [1.5.2] - 2026-10-13
 

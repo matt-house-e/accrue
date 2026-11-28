@@ -51,6 +51,20 @@ LLMStep("premium_analysis",
 
 Rows that fail the `run_if` predicate will have `detailed_report` set to `"Analysis not available for this tier"` instead of `None`.
 
+## Dependents of a skipped row
+
+A step that depends on a skipped step is skipped too, for that row. In the first example, `deep_analysis` is skipped for every non-enterprise row, so a step with `depends_on=["deep_analysis"]` is skipped for those rows as well. Its fields are `None`, and its own `default`s are not used. The same rule applies when an upstream step errored on the row. See [Error Handling](error-handling.md#dependents-of-a-failed-cell-are-skipped).
+
+To run a dependent anyway, for example to fill in a fallback value, pass `run_on_upstream_error=True`. It then receives the skipped step's values (FieldSpec defaults or `None`), and its own `run_if` / `skip_if` still applies:
+
+```python
+LLMStep("summary",
+    fields={"summary": "One-line summary, using the analysis if there is one"},
+    depends_on=["deep_analysis"],
+    run_on_upstream_error=True,
+)
+```
+
 ## Predicate signature
 
 Both `run_if` and `skip_if` accept a callable with this signature:
@@ -80,6 +94,7 @@ LLMStep("enrich",
 
 - `run_if` and `skip_if` are **mutually exclusive** on the same step. Setting both raises a `PipelineError`.
 - Predicates execute **before cache checks**. Skipped rows never hit the cache or the API.
+- A row whose upstream errored or was skipped is skipped **before** the predicate runs, so the predicate never sees those missing values. With `run_on_upstream_error=True` the predicate runs on every row.
 - Both `LLMStep` and `FunctionStep` support `run_if` and `skip_if`.
 - Predicate errors are treated as row errors and follow the `on_error` config setting (`"continue"` or `"raise"`).
 
