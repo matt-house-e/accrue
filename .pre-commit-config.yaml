@@ -20,3 +20,22 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+
+  # Private terms (client names etc.) never reach this public repo. Reads
+  # ~/.config/accrue/private-terms.txt; a no-op when that file is absent.
+  # The commit-msg stage needs `pre-commit install --hook-type commit-msg`.
+  - repo: local
+    hooks:
+      - id: private-terms
+        name: private terms (staged changes)
+        entry: python .claude/hooks/private_terms.py --staged
+        language: python
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: private-terms-message
+        name: private terms (commit message)
+        entry: python .claude/hooks/private_terms.py --message
+        language: python
+        always_run: true
+        stages: [commit-msg]

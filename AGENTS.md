@@ -16,6 +16,8 @@ The patterns here are taken from the official documentation, not guessed. Citati
 | PR review | Ad hoc — comment `@claude review`, or review locally | `.github/workflows/claude.yml` |
 | Repo maintenance | Monthly (1st, 06:00 UTC) + manual `workflow_dispatch` | `.github/workflows/maintenance.yml` |
 | Accrue-triages-accrue | New issue opened | `.github/workflows/accrue-triage.yml` |
+| Private-terms check | PR opened/edited/pushed, issue opened/edited, comment or review posted/edited | `.github/workflows/private-terms.yml` |
+| Private-terms guard (local) | Before Claude Code runs `git commit` or a `gh` write; pre-commit | `.claude/hooks/private-terms.sh` + `private_terms.py`, `.pre-commit-config.yaml` |
 | Lint-on-edit (local) | After every Edit/Write tool call by Claude Code | `.claude/settings.json` + `.claude/hooks/lint-changed.sh` |
 | `/ship-issue <num>` | Local Claude Code | `.claude/skills/ship-issue/SKILL.md` |
 | `/release <version>` | Local Claude Code | `.claude/skills/release/SKILL.md` |
@@ -29,6 +31,28 @@ Add this in **Settings → Secrets and variables → Actions**:
 - `ANTHROPIC_API_KEY` — used by every workflow, including the dogfooded triage pipeline (which runs against Claude Haiku via accrue's Anthropic provider).
 
 Workflows fail closed without it — no agent runs, no PR comments, no surprise API spend.
+
+## Private terms guard
+
+The repo is public, so client names and similar never go in it (CLAUDE.md, "Public repo:
+no client context"). Two layers enforce a list of private terms, matched as
+case-insensitive substrings, and report only *where* a term matched, never which one:
+
+- **Local:** `~/.config/accrue/private-terms.txt`, one term per line (`#` lines are
+  comments), outside the repo. `.claude/hooks/private-terms.sh` (a PreToolUse hook)
+  blocks `git commit`, `gh issue|pr|release` writes and `gh api` calls that send fields
+  when the command, a `--body-file` / `--notes-file` / `--input` / `-F` file, or the
+  changes the commit would add contain a term. The
+  `private-terms` pre-commit hooks check staged additions and the commit message
+  (run `pre-commit install --hook-type commit-msg` once for the latter). All of it is a
+  no-op when the file is absent.
+- **CI:** `.github/workflows/private-terms.yml` reads the `PRIVATE_TERMS` repo secret
+  (same format) and fails on a PR's added lines or file names, a PR/issue title or
+  body, a review, or a comment.
+  Fork PRs get no secrets and skip.
+
+**To add a term,** append it to the local file and update the secret with the full list:
+`gh secret set PRIVATE_TERMS -R matt-house-e/accrue < ~/.config/accrue/private-terms.txt`.
 
 ## Action version pin
 
