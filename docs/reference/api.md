@@ -218,6 +218,7 @@ class PipelinePlan:
     sample_size: int
     sample_cost: CostSummary       # measured on the sample
     estimated_cost: CostSummary    # extrapolated to total_rows
+    unestimated_steps: list[str]   # property: LLM steps with no successful sample row
 
 @dataclass
 class StepPlan:

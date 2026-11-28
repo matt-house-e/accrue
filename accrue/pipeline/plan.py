@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..core.exceptions import RowError
+from ..core.exceptions import RowError, _sanitize_secrets
 from ..schemas.base import CostSummary, StepUsage
 
 
@@ -51,6 +51,9 @@ class PipelinePlan:
     Carries the per-step prompts/schemas, the sample rows and their real
     (capped) outputs, the sample's measured cost, and the cost extrapolated
     to the full dataset.  Call :meth:`summary` for a human-readable preview.
+
+    Check :attr:`unestimated_steps` before trusting ``estimated_cost``: an LLM
+    step whose every sample row failed contributes zero tokens to it.
     """
 
     steps: list[StepPlan]
@@ -61,6 +64,27 @@ class PipelinePlan:
     sample_size: int
     sample_cost: CostSummary
     estimated_cost: CostSummary
+
+    @property
+    def unestimated_steps(self) -> list[str]:
+        """LLM steps with no estimate: no sample row succeeded and some failed.
+
+        Such a step contributes zero tokens to ``estimated_cost``, which is
+        not a real estimate.  The usual cause is a setup error that fails
+        every row, such as a missing API key.  Rows served from the cache
+        count as successes.  A step is listed whether its own rows failed or
+        an upstream failure skipped them.
+        """
+        if not self.sample_errors:
+            return []
+        out = []
+        for sp in self.steps:
+            if sp.kind != "llm":
+                continue
+            usage = self.sample_cost.steps.get(sp.name)
+            if usage is None or (usage.rows_processed == 0 and usage.cache_hits == 0):
+                out.append(sp.name)
+        return out
 
     def summary(self) -> str:
         """Render a human-readable preview — prompts, schemas, sample
@@ -79,6 +103,15 @@ class PipelinePlan:
             f"sampled {self.sample_size} of {self.total_rows} rows"
         )
         lines.append(rule)
+
+        unestimated = self.unestimated_steps
+        for name in unestimated:
+            err = self._first_error(name)
+            lines.append("")
+            lines.append(f"  WARNING: every sample row failed for step '{name}'.")
+            if err is not None:
+                lines.append(f"    first error ({err.step_name}): {_error_text(err)}")
+            lines.append("    There is no cost estimate for this step. Fix the error and re-plan.")
 
         # Per-step prompts + schemas
         for sp in self.steps:
@@ -108,6 +141,13 @@ class PipelinePlan:
             lines.append(f"    {row}")
         if self.sample_errors:
             lines.append(f"    {len(self.sample_errors)} sample row(s) errored")
+            for name, count in self._error_counts().items():
+                if name in unestimated:
+                    continue
+                lines.append(
+                    f"    {name}: {count} of {self.sample_size} sample row(s) failed; "
+                    "the estimate uses the rows that succeeded"
+                )
 
         # Cost
         lines.append("")
@@ -117,11 +157,16 @@ class PipelinePlan:
             f"  ({self.sample_cost.total_prompt_tokens:,} in / "
             f"{self.sample_cost.total_completion_tokens:,} out)"
         )
-        lines.append(
-            f"    full run (est.):    {_fmt_tokens(self.estimated_cost.total_tokens)} tokens"
-            f"  ({self.estimated_cost.total_prompt_tokens:,} in / "
-            f"{self.estimated_cost.total_completion_tokens:,} out)"
-        )
+        llm_steps = [sp.name for sp in self.steps if sp.kind == "llm"]
+        if unestimated and len(unestimated) == len(llm_steps):
+            lines.append("    full run (est.):    no estimate (every sample row failed)")
+        else:
+            excluded = f", excludes {', '.join(unestimated)}" if unestimated else ""
+            lines.append(
+                f"    full run (est.):    {_fmt_tokens(self.estimated_cost.total_tokens)} tokens"
+                f"  ({self.estimated_cost.total_prompt_tokens:,} in / "
+                f"{self.estimated_cost.total_completion_tokens:,} out{excluded})"
+            )
         lines.append(
             "    estimate extrapolates measured sample tokens to "
             f"{self.total_rows} rows (cached rows excluded)."
@@ -129,6 +174,26 @@ class PipelinePlan:
         lines.append(rule)
         lines.append("")
         return "\n".join(lines)
+
+    def _error_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for err in self.sample_errors:
+            counts[err.step_name] = counts.get(err.step_name, 0) + 1
+        return counts
+
+    def _first_error(self, step_name: str) -> RowError | None:
+        """The step's own first error, else the first error upstream of it."""
+        for err in self.sample_errors:
+            if err.step_name == step_name:
+                return err
+        return self.sample_errors[0] if self.sample_errors else None
+
+
+def _error_text(err: RowError) -> str:
+    """One line of an error, secrets masked, for the summary."""
+    text = _sanitize_secrets(f"{err.error_type}: {err.error}")
+    first_line = text.splitlines()[0] if text else ""
+    return first_line[:200]
 
 
 def extrapolate_cost(sample_cost: CostSummary, total_rows: int) -> CostSummary:

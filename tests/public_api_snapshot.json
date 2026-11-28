@@ -422,6 +422,10 @@
           "summary": {
             "kind": "method",
             "signature": "(self) -> str"
+          },
+          "unestimated_steps": {
+            "kind": "property",
+            "signature": "(self) -> list[str]"
           }
         },
         "signature": "(steps: list[StepPlan], sample_rows: list[dict[str, Any]], sample_outputs: list[dict[str, Any]], sample_errors: list[RowError], total_rows: int, sample_size: int, sample_cost: CostSummary, estimated_cost: CostSummary) -> None"
