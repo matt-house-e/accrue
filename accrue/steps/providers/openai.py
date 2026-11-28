@@ -14,6 +14,7 @@ for 50% cost savings.  The adapter implements ``submit_batch()``,
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import json
 import logging
@@ -21,6 +22,7 @@ import os
 import re
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from ...core.exceptions import StepError
 from ...schemas.base import UsageInfo
@@ -31,8 +33,8 @@ from .base import (
     LLMAPIError,
     LLMResponse,
     is_json,
-    reject_document_blocks,
 )
+from .documents import PDF, check_documents, document_bytes, pdf_problem
 
 logger = logging.getLogger(__name__)
 
@@ -52,12 +54,13 @@ class OpenAIClient:
     :mod:`accrue.steps.providers.limits`.
 
     Attributes:
-        max_request_bytes: ``None`` — OpenAI documents no single request-body
-            cap for these endpoints, so accrue does not check one.
+        max_request_bytes: 50 MB, OpenAI's combined limit for a request's
+            files.  Its docs don't say whether base64 counts, so accrue assumes
+            it does.
         max_batch_bytes: Batch API input file cap (200 MB).
     """
 
-    max_request_bytes: int | None = None
+    max_request_bytes: int | None = 50_000_000
     max_batch_bytes: int | None = 200_000_000
 
     def __init__(
@@ -122,7 +125,7 @@ class OpenAIClient:
         tools: list[dict[str, Any]] | None = None,
         provider_kwargs: dict[str, Any] | None = None,
     ) -> LLMResponse:
-        reject_document_blocks(messages, "OpenAIClient")
+        check_documents(self, messages, model)
         if self._base_url:
             return await self._complete_chat(
                 messages,
@@ -141,6 +144,22 @@ class OpenAIClient:
             tools,
             provider_kwargs=provider_kwargs,
         )
+
+    def _document_problem(self, messages: list[dict[str, Any]], model: str) -> str | None:
+        """Why this client cannot send *messages*' documents to *model*, or ``None``."""
+        gateway = self._base_url or _env_gateway()
+        if gateway:
+            return (
+                f"attachments are not supported through base_url '{gateway}', "
+                f"because OpenAI-compatible gateways differ in how they handle files. "
+                f"Use native OpenAI, or a claude-* or gemini-* model"
+            )
+        if _TEXT_ONLY_MODEL.match(model.lower()):
+            return (
+                "it takes text input only, and OpenAI needs a model that accepts images "
+                "to read a PDF"
+            )
+        return pdf_problem(messages, "OpenAI")
 
     # -- Responses API (native OpenAI) ------------------------------------
 
@@ -165,7 +184,9 @@ class OpenAIClient:
             if msg["role"] == "system":
                 instructions = msg["content"]
             else:
-                input_items.append({"role": msg["role"], "content": msg["content"]})
+                input_items.append(
+                    {"role": msg["role"], "content": _responses_content(msg["content"])}
+                )
 
         kwargs: dict[str, Any] = dict(
             model=model,
@@ -387,12 +408,17 @@ class OpenAIClient:
             if req.custom_id in seen:
                 raise ValueError(f"Duplicate custom_id in batch: {req.custom_id!r}")
             seen.add(req.custom_id)
+            check_documents(self, req.messages, req.model)
 
         # Build JSONL content
         jsonl_lines: list[str] = []
         for req in requests:
-            reject_document_blocks(req.messages, "OpenAIClient")
-            body: dict[str, Any] = {"model": req.model, "messages": req.messages}
+            body: dict[str, Any] = {
+                "model": req.model,
+                "messages": [
+                    {**msg, "content": _chat_content(msg["content"])} for msg in req.messages
+                ],
+            }
             # Chat Completions reasoning models reject ``max_tokens`` and take
             # ``max_completion_tokens`` instead (#195).
             if _supports_temperature(req.model):
@@ -645,6 +671,67 @@ def _supports_temperature(model: str) -> bool:
     if "-chat" in name:
         return True
     return _NO_EXPLICIT_TEMPERATURE.match(name) is None
+
+
+# OpenAI models that take text input only, so cannot read a PDF's pages.  The
+# API decides for any model not listed here.
+_TEXT_ONLY_MODEL = re.compile(
+    r"^(?:ft:)?(?:gpt-3\.5|gpt-4(?:-32k|-\d{4}|:|$)|o1-mini|o1-preview|o3-mini|gpt-oss)"
+)
+
+
+def _env_gateway() -> str | None:
+    """``OPENAI_BASE_URL``, which the SDK reads itself, unless it is OpenAI's own host."""
+    url = os.environ.get("OPENAI_BASE_URL", "").strip()
+    host = urlsplit(url).hostname or ""
+    return url if url and host != "openai.com" and not host.endswith(".openai.com") else None
+
+
+def _pdf_parts(content: list[Any]) -> list[tuple[Any, dict[str, str] | None]]:
+    """Pair each block with its ``filename``/``file_data``, or ``None`` if not a document."""
+    parts: list[tuple[Any, dict[str, str] | None]] = []
+    count = 0
+    for block in content:
+        if not (isinstance(block, dict) and block.get("type") == "document"):
+            parts.append((block, None))
+            continue
+        count += 1
+        # Sent with every file, with the extension of its type.
+        name = block.get("title") or f"document-{count}"
+        if not name.lower().endswith(".pdf"):
+            name += ".pdf"
+        data = base64.standard_b64encode(document_bytes(block)).decode("ascii")
+        parts.append((block, {"filename": name, "file_data": f"data:{PDF};base64,{data}"}))
+    return parts
+
+
+def _responses_content(content: Any) -> Any:
+    """Convert accrue's message content to Responses API input.
+
+    A string passes through.  Document blocks become ``input_file``, text
+    blocks ``input_text``, and any other block passes through.
+    """
+    if not isinstance(content, list):
+        return content
+    out: list[Any] = []
+    for block, pdf in _pdf_parts(content):
+        if pdf is not None:
+            out.append({"type": "input_file", **pdf})
+        elif isinstance(block, dict) and block.get("type") == "text":
+            out.append({"type": "input_text", "text": block.get("text", "")})
+        else:
+            out.append(block)
+    return out
+
+
+def _chat_content(content: Any) -> Any:
+    """Convert accrue's message content to Chat Completions parts (batch requests)."""
+    if not isinstance(content, list):
+        return content
+    return [
+        {"type": "file", "file": pdf} if pdf is not None else block
+        for block, pdf in _pdf_parts(content)
+    ]
 
 
 def _truncated_at_max_tokens(response: Any) -> bool:

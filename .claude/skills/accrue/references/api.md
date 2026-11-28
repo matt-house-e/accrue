@@ -122,7 +122,7 @@ LLMStep(
     skip_if: Callable | None = None,          # mutually exclusive with run_if
     batch: bool = False,                      # provider batch API; not with grounding
     provider_kwargs: dict | None = None,      # merged into the API call; part of the cache key
-    attachments: str | None = None,           # column holding Document / path / bytes / list (Anthropic only)
+    attachments: str | None = None,           # column holding Document / path / bytes / list
     run_on_upstream_error: bool = False,      # run even if a depends_on step failed on this row
 )
 ```
@@ -237,7 +237,7 @@ from accrue import Document
 Document.from_path("contract.pdf")            # or Document(data=b"...", media_type="application/pdf", title=None)
 ```
 
-A step with `attachments="files"` reads that column per row (a `Document`, a path, bytes, or a list of them), sends them as document blocks and leaves the column out of `<row_data>`. Anthropic only. A row missing the column raises `StepError`. The cache key hashes the bytes, not the path.
+A step with `attachments="files"` reads that column per row (a `Document`, a path, bytes, or a list of them), sends them as document blocks and leaves the column out of `<row_data>`. Anthropic, OpenAI (realtime and batch) and Gemini; OpenAI and Gemini take PDFs only, and a `base_url` client takes none. A wrong media type, an empty file or a known text-only model fails the row before any call. A row missing the column raises `StepError`. The cache key hashes the bytes, not the path.
 
 ## Conditional steps
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behaviour changes
+- OpenAI and Gemini requests over 50 MB, counted base64-encoded, fail their row before sending. Set the client's `max_request_bytes` to change it. (#179)
+- A Gemini JSON response cut off at `max_tokens` fails the row with an error saying so, instead of being retried. (#179)
+
+### Added
+- `attachments=` sends PDFs on OpenAI (realtime and batch) and Gemini, as well as Anthropic. Non-PDFs, gateways and text-only models fail the row before any call. (#179)
+
 ## [1.8.0] - 2026-11-28
 
 Empty values work: a field with `default: None` can come back empty on every provider, internal fields and enum defaults reach the schema, and the `/accrue` skill is rewritten and installs outside this repo.
