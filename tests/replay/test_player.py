@@ -428,6 +428,7 @@ class TestFixture:
 MISMATCH_TEST = """
 import pytest
 from tests.replay._cassette import CassetteMismatch
+from tests.replay._recorder import RecordRefused
 {marker}
 def test_it():
     raise {error}
@@ -438,6 +439,7 @@ def test_it():
     ("marker", "error", "failed"),
     [
         ("@pytest.mark.xfail(strict=True)", "CassetteMismatch('x')", True),
+        ("@pytest.mark.xfail(strict=True)", "RecordRefused('x')", True),
         ("@pytest.mark.xfail(strict=True)", "AssertionError('x')", False),
         ("", "CassetteMismatch('x')", True),
     ],

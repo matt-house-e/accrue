@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,13 @@ from ._cassette import (
 from ._redact import Redactor, contains_key, scan
 
 DEFAULT_TOKEN_CEILING = 300_000
-HOSTS = ("api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com")
+HOSTS = {
+    "anthropic": "api.anthropic.com",
+    "openai": "api.openai.com",
+    "google": "generativelanguage.googleapis.com",
+}
+#: Allowance for a document, which is billed by the page and not by the byte.
+DOCUMENT_TOKENS = 20_000
 
 
 class RecordRefused(Exception):
@@ -53,36 +60,45 @@ def tokens_used(body: Any) -> int:
 
 
 def worst_case_tokens(body: Any, size: int) -> int:
-    """An upper estimate of what a request could cost, from its size and limit.
+    """An upper bound on what a request could cost: a token per byte sent, plus
+    its output limit, plus an allowance per document.
 
     Raises:
-        RecordRefused: When the request sets no output limit.
+        RecordRefused: When there is no such bound.
     """
     if body is None:
         return 0
-    limit = None
-    if isinstance(body, dict):
-        config = body.get("generationConfig") or {}
-        limit = (
-            body.get("max_tokens")
-            or body.get("max_completion_tokens")
-            or body.get("max_output_tokens")
-            or config.get("maxOutputTokens")
-        )
-    if not limit:
+    body = body if isinstance(body, dict) else {}
+    config = body.get("generationConfig") or {}
+    if body.get("tools"):
+        raise RecordRefused("the request uses tools, whose cost has no bound here")
+    if (body.get("n") or 1) > 1 or (config.get("candidateCount") or 1) > 1:
+        raise RecordRefused("the request asks for more than one answer")
+    limits = [
+        body.get("max_tokens"),
+        body.get("max_completion_tokens"),
+        body.get("max_output_tokens"),
+        config.get("maxOutputTokens"),
+    ]
+    if not any(limits):
         raise RecordRefused("the request sets no output token limit")
-    return int(limit) + size // 2
+    documents = json.dumps(body).count("application/pdf")
+    return max(int(limit or 0) for limit in limits) + size + documents * DOCUMENT_TOKENS
 
 
 class TokenBudget:
-    """A running token total for the whole recording session."""
+    """A running token total for the whole recording session.
+
+    A request's worst case is reserved before it is sent, so requests in flight
+    together cannot pass the ceiling. It stays reserved if the request fails.
+    """
 
     def __init__(self, ceiling: int = DEFAULT_TOKEN_CEILING):
         self.ceiling = ceiling
         self.spent = 0
 
-    def check(self, estimate: int) -> None:
-        """Refuse a request that could pass the ceiling.
+    def reserve(self, estimate: int) -> None:
+        """Set *estimate* aside, or refuse a request that could pass the ceiling.
 
         Raises:
             RecordRefused: When it could.
@@ -92,6 +108,20 @@ class TokenBudget:
                 f"token ceiling: {self.spent} used, this request could use {estimate}, "
                 f"the ceiling is {self.ceiling}"
             )
+        self.spent += estimate
+
+    def settle(self, estimate: int, used: int) -> None:
+        """Replace a reservation with what the response was billed for."""
+        self.spent += used - estimate
+
+
+def _reason(status: int, body: Any) -> str:
+    """What may be said about an error. Other statuses can name the account."""
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return "(no error object)"
+    kind = error.get("type") or error.get("status") or error.get("code")
+    return f"{kind}: {error.get('message')}" if status == 400 else str(kind)
 
 
 class Recorder:
@@ -126,6 +156,7 @@ class Recorder:
         self.responses: list[Any] = []
         self.prose_drift: list[str] = []
         self._originals = originals
+        self._provider = name.split("/")[0]
         self._keys = keys
         self._budget = budget
         self._expect_status = expect_status
@@ -143,86 +174,95 @@ class Recorder:
 
     def _async_send(self, original: Any) -> Any:
         async def send(client, request, **kwargs):
-            sent = self._before(request, await request.aread())
+            sent, estimate = self._before(request, await request.aread())
+            kwargs["follow_redirects"] = False  # a redirect could carry the key elsewhere
             try:
                 response = await original(client, request, **kwargs)
                 content = await response.aread()
-            except Exception as exc:
-                raise self._refuse(f"the request failed: {type(exc).__name__}") from exc
-            self._after(sent, response, content)
+            except BaseException as exc:  # a cancelled request was sent too
+                raise self._failed(exc) from exc
+            self._after(sent, estimate, response, content)
             return response
 
         return send
 
     def _sync_send(self, original: Any) -> Any:
         def send(client, request, **kwargs):
-            sent = self._before(request, request.read())
+            sent, estimate = self._before(request, request.read())
+            kwargs["follow_redirects"] = False
             try:
                 response = original(client, request, **kwargs)
                 content = response.read()
-            except Exception as exc:
-                raise self._refuse(f"the request failed: {type(exc).__name__}") from exc
-            self._after(sent, response, content)
+            except BaseException as exc:
+                raise self._failed(exc) from exc
+            self._after(sent, estimate, response, content)
             return response
 
         return send
 
+    def _failed(self, exc: BaseException) -> BaseException:
+        refused = self._refuse(f"the request failed: {type(exc).__name__}")
+        return refused if isinstance(exc, Exception) else exc
+
     def _refuse(self, problem: str) -> RecordRefused:
-        # CI logs are public too: a provider's error can name the organisation.
+        # CI logs are public too, so an error must not name the account.
         problem = self._redactor.text(problem)
         if contains_key(problem, self._keys) or scan(problem):
             problem = problem.split(":")[0] + ": (details withheld: they identify the account)"
         self._problems.append(problem)
         return RecordRefused(problem)
 
-    def _before(self, http_request: Any, content: bytes) -> Request:
+    def _before(self, http_request: Any, content: bytes) -> tuple[Request, int]:
         try:
             if self._problems:
                 raise RecordRefused("an earlier request of this scenario was refused")
-            if http_request.url.scheme != "https" or http_request.url.host not in HOSTS:
-                raise RecordRefused(f"{http_request.url.host} is not a provider's own endpoint")
+            url = http_request.url
+            if url.scheme != "https" or url.host != HOSTS[self._provider]:
+                raise RecordRefused(f"{url.host} is not {self._provider}'s own endpoint")
             sent = normalise_request(http_request, content)
-            self._budget.check(worst_case_tokens(sent.raw, len(content)))
+            estimate = worst_case_tokens(sent.raw, len(content))
+            self._budget.reserve(estimate)
         except Exception as exc:
             raise self._refuse(str(exc)) from exc
-        return sent
+        return sent, estimate
 
-    def _after(self, sent: Request, http_response: Any, content: bytes) -> None:
+    def _after(self, sent: Request, estimate: int, http_response: Any, content: bytes) -> None:
+        try:
+            self._store(sent, estimate, http_response, content)
+        except RecordRefused as exc:
+            raise self._refuse(str(exc)) from exc
+        except Exception as exc:
+            raise self._refuse(f"cannot store the response: {type(exc).__name__}") from exc
+
+    def _store(self, sent: Request, estimate: int, http_response: Any, content: bytes) -> None:
         status = http_response.status_code
         try:
             body = json.loads(content)
         except ValueError as exc:
-            raise self._refuse(f"HTTP {status} response is not JSON") from exc
+            raise RecordRefused(f"HTTP {status} response is not JSON") from exc
         used = tokens_used(body)
-        self._budget.spent += used
         self.tokens += used
+        # An error is not billed; a success that reports no usage keeps its estimate.
+        if used or status >= 400 or sent.raw is None:
+            self._budget.settle(estimate, used)
         if status != self._expect_status:
-            error = json.dumps(body.get("error")) if isinstance(body, dict) else ""
-            raise self._refuse(f"HTTP {status}, expected {self._expect_status}: {error}")
+            raise RecordRefused(
+                f"HTTP {status}, expected {self._expect_status}: {_reason(status, body)}"
+            )
 
         self.requests.append(sent)
+        raw = self._redactor.sent(sent.raw)
+        url = self._redactor.sent(sent.url)
+        query = self._redactor.sent(sent.query)
         stored = self._redactor.json(body)
         self.responses.append(stored)
-        raw = self._redactor.json(sent.raw)
+        headers = {
+            k: http_response.headers[k] for k in RESPONSE_HEADERS if k in http_response.headers
+        }
         self._interactions.append(
             Interaction(
-                Request(
-                    method=sent.method,
-                    url=self._redactor.text(sent.url),
-                    query=self._redactor.json(sent.query),
-                    headers=sent.headers,
-                    json=normalise_body(raw),
-                    raw=raw,
-                ),
-                Response(
-                    status=status,
-                    headers={
-                        k: http_response.headers[k]
-                        for k in RESPONSE_HEADERS
-                        if k in http_response.headers
-                    },
-                    json=stored,
-                ),
+                Request(sent.method, url, query, sent.headers, normalise_body(raw), raw),
+                Response(status, headers, stored),
             )
         )
 
@@ -234,6 +274,9 @@ class Recorder:
         """The cassette as it would be saved."""
         raws = [i.request.raw for i in self._interactions]
         models = {r["model"] for r in raws if isinstance(r, dict) and "model" in r}
+        # Gemini names the model in the URL.
+        urls = (i.request.url for i in self._interactions)
+        models |= {m.group(1) for m in (re.search(r"/models/([^/:]+):", u) for u in urls) if m}
         versions = {
             i.request.headers["anthropic-version"]
             for i in self._interactions
@@ -242,7 +285,7 @@ class Recorder:
         meta = {
             "schema": SCHEMA_VERSION,
             "scenario": self.name,
-            "provider": self.name.split("/")[0],
+            "provider": self._provider,
             "model": ", ".join(sorted(models)),
             "recorded": datetime.date.today().isoformat(),
             **({"api_version": ", ".join(sorted(versions))} if versions else {}),

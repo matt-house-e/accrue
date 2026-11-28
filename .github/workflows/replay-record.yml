@@ -46,6 +46,10 @@ jobs:
       - name: Install the SDK versions the replay job uses
         run: pip install -e ".[all]" -c tests/replay/constraints.txt
 
+      # The artifact then holds only what this run recorded.
+      - name: Start with no cassettes
+        run: rm -rf tests/replay/cassettes
+
       # Logs of a public repo are public, so captured output is not shown.
       - name: Record
         env:

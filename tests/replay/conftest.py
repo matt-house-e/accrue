@@ -23,6 +23,7 @@ from ._cassette import (
     http_modules,
 )
 from ._recorder import DEFAULT_TOKEN_CEILING, Recorder, RecordRefused, TokenBudget
+from ._redact import Redactor, contains_key, scan
 
 #: ``provider`` (the cassette's directory) to its SDK's module and distribution.
 SDKS = {
@@ -54,7 +55,8 @@ def record_refusal(env: Mapping[str, str], provider: str) -> str | None:
     key = f"{provider.upper()}_API_KEY"
     if not env.get(key):
         return f"recording needs {key}"
-    return None
+    # Another version's recording would be skipped by every other replay.
+    return skip_reason(provider)
 
 
 #: Read once, before the fixtures that scrub keys and kill the network. Both
@@ -68,12 +70,15 @@ if MODE == "record":
         REAL_SENDS[(_module.AsyncClient, True)] = _module.AsyncClient.send
         REAL_SENDS[(_module.Client, False)] = _module.Client.send
 
-BUDGET = TokenBudget(
-    min(
-        int(os.environ.get("ACCRUE_REPLAY_TOKEN_CEILING") or DEFAULT_TOKEN_CEILING),
-        DEFAULT_TOKEN_CEILING,
-    )
-)
+
+def _token_ceiling(env: Mapping[str, str]) -> int:
+    value = env.get("ACCRUE_REPLAY_TOKEN_CEILING") or str(DEFAULT_TOKEN_CEILING)
+    if not value.isdecimal():
+        raise pytest.UsageError("ACCRUE_REPLAY_TOKEN_CEILING must be a whole number")
+    return min(int(value), DEFAULT_TOKEN_CEILING)
+
+
+BUDGET = TokenBudget(_token_ceiling(os.environ) if MODE == "record" else 0)
 
 
 def strict() -> bool:
@@ -191,8 +196,9 @@ def recording(name: str, expect_status: int, monkeypatch: pytest.MonkeyPatch) ->
         },
     )
     failure: BaseException | None = None
+    key = f"{provider.upper()}_API_KEY"
     with monkeypatch.context() as patch:
-        isolate_provider_env(patch, REAL_KEYS)
+        isolate_provider_env(patch, {key: REAL_KEYS[key]})
         recorder.install(patch)
         try:
             yield recorder
@@ -257,22 +263,33 @@ def cassette(
     assert entered == opened, "a cassette was opened without `with`, so nothing was checked"
 
 
+def publishable(text: str, keys: list[str]) -> str:
+    """*text* with provider ids replaced, or nothing of it if that is not enough."""
+    text = Redactor().text(text)
+    if contains_key(text, keys) or scan(text):
+        return "failed while recording (details withheld: they identify the account)"
+    return text
+
+
 @pytest.hookimpl(hookwrapper=True, tryfirst=True)
 def pytest_runtest_makereport(item, call):
-    """A cassette mismatch fails the test even under ``xfail``.
+    """A mismatch or a refused recording fails the test even under ``xfail``.
 
     An expected failure is about what accrue makes of the response. Without this
-    it would also swallow a changed request.
+    it would also swallow a changed request. While recording, a failure's text
+    is cleaned: it can quote the provider, and the logs of CI are public.
     """
     report = (yield).get_result()
     exc = call.excinfo.value if call.excinfo else None
-    while exc is not None and not isinstance(exc, CassetteMismatch):
+    while exc is not None and not isinstance(exc, (CassetteMismatch, RecordRefused)):
         exc = exc.__cause__ or exc.__context__
     if exc is not None and report.outcome == "skipped":
         report.outcome = "failed"
         report.longrepr = f"{type(exc).__name__}: {exc}"
         if hasattr(report, "wasxfail"):
             del report.wasxfail
+    if MODE == "record" and report.longrepr:
+        report.longrepr = publishable(str(report.longrepr), list(REAL_KEYS.values()))
 
 
 def pytest_terminal_summary(terminalreporter):

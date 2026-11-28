@@ -8,7 +8,7 @@ import json
 import pytest
 
 from . import conftest
-from ._cassette import Cassette, http_modules
+from ._cassette import Cassette, Interaction, Request, Response, http_modules
 from ._recorder import (
     Recorder,
     RecordRefused,
@@ -47,10 +47,12 @@ def record(http, tmp_path, monkeypatch):
         reply = REPLY
         error = None
         called = 0
+        sent_kwargs = None
 
         def start(self, **kwargs):
             def fake_send(_client, request, **_kw):
                 self.called += 1
+                self.sent_kwargs = _kw
                 if self.error:
                     raise self.error
                 headers = {
@@ -59,7 +61,9 @@ def record(http, tmp_path, monkeypatch):
                     "anthropic-organization-id": "0b2f8a1e-1c2d-4e3f-8a9b-0123456789ab",
                 }
                 content = json.dumps(self.reply).encode()
-                return http.Response(self.status, headers=headers, content=content)
+                response = http.Response(self.status, headers=headers, content=content)
+                response.request = request
+                return response
 
             kwargs.setdefault("keys", [KEY])
             kwargs.setdefault("budget", self.budget)
@@ -115,10 +119,12 @@ class TestSaving:
     @pytest.mark.parametrize("status", [400, 429, 529])
     def test_refuses_an_unexpected_status(self, record, status):
         record.status = status
-        record.reply = {"error": {"message": "`temperature` is deprecated for this model."}}
+        message = "`temperature` is deprecated for this model."
+        record.reply = {"error": {"type": "some_error", "message": message}}
         record.start().post_quietly()
-        with pytest.raises(RecordRefused, match=f"HTTP {status}, expected 200.*temperature"):
+        with pytest.raises(RecordRefused, match=f"HTTP {status}, expected 200: some_error") as e:
             record.recorder.finish()
+        assert (message in str(e.value)) == (status == 400)
         assert not record.path.exists()
 
     def test_saves_an_error_the_scenario_expects(self, record):
@@ -145,7 +151,10 @@ class TestSaving:
         with pytest.raises(RecordRefused, match="the request failed: OSError"):
             record.recorder.finish()
 
-    @pytest.mark.parametrize("encode", [str, lambda k: base64.b64encode(k.encode()).decode()])
+    @pytest.mark.parametrize(
+        "encode",
+        [str] + [lambda k, n=n: base64.b64encode(b"x" * n + k.encode()).decode() for n in range(4)],
+    )
     def test_refuses_to_write_a_key(self, record, encode):
         record.start().post({**BODY, "metadata": f"x{encode(KEY)}x"})
         with pytest.raises(RecordRefused, match="contains an API key"):
@@ -159,23 +168,56 @@ class TestSaving:
         assert not record.path.exists()
 
     def test_errors_do_not_print_account_details(self, record):
-        record.status = 429
+        record.status = 400
         record.reply = {"error": {"message": "org 0b2f8a1e-1c2d-4e3f-8a9b-0123456789ab is limited"}}
         record.start().post_quietly()
         with pytest.raises(RecordRefused) as failure:
             record.recorder.finish()
         assert "0b2f8a1e" not in str(failure.value)
-        assert "HTTP 429, expected 200: (details withheld" in str(failure.value)
+        assert "HTTP 400, expected 200: (details withheld" in str(failure.value)
+
+    def test_never_follows_a_redirect(self, record):
+        record.start().post()
+        assert record.sent_kwargs["follow_redirects"] is False
+
+    def test_a_cancelled_request_is_recorded_as_a_problem(self, record):
+        record.error = KeyboardInterrupt()
+        record.start()
+        with pytest.raises(KeyboardInterrupt):
+            record.post()
+        assert record.recorder.problems() == ["the request failed: KeyboardInterrupt"]
+        assert record.budget.spent > 50  # it may have been billed
+
+    def test_a_usage_it_cannot_read_is_a_problem(self, record):
+        record.reply = {"usage": {"total_tokens": ["?"]}}
+        record.start().post_quietly()
+        assert record.recorder.problems() == ["cannot store the response: TypeError"]
+
+    def test_text_accrue_sent_is_not_taken_for_an_id(self, record):
+        record.start().post({**BODY, "metadata": "user_segment_tier_2024"})
+        with pytest.raises(RecordRefused, match="provider id"):
+            record.recorder.finish()
+
+    def test_gemini_model_comes_from_the_url(self, record):
+        record.start()
+        record.recorder._interactions.append(
+            Interaction(
+                Request("POST", "https://x/v1beta/models/gemini-x:generateContent", [], {}, {}, {}),
+                Response(200, {}, {}),
+            )
+        )
+        assert record.recorder.build().meta["model"] == "gemini-x"
 
 
 class TestLimits:
     def test_stops_at_the_token_ceiling(self, record):
-        record.budget = TokenBudget(250)
+        record.budget = TokenBudget(320)
         record.start().post()
         record.post()
         record.post_quietly()
+        record.post_quietly()
         assert record.called == 2
-        with pytest.raises(RecordRefused, match="token ceiling: 200 used"):
+        with pytest.raises(RecordRefused, match="token ceiling: 200 used, .* could use"):
             record.recorder.finish()
 
     def test_the_ceiling_counts_the_request_about_to_be_sent(self, record):
@@ -183,17 +225,48 @@ class TestLimits:
         record.start().post_quietly()
         assert record.called == 0
 
+    def test_requests_in_flight_together_cannot_pass_the_ceiling(self):
+        budget = TokenBudget(100)
+        budget.reserve(60)
+        with pytest.raises(RecordRefused):
+            budget.reserve(60)
+        budget.settle(60, 10)
+        budget.reserve(60)
+
+    @pytest.mark.parametrize(
+        ("extra", "reason"),
+        [
+            ({"tools": [{"type": "web_search"}]}, "uses tools"),
+            ({"n": 2}, "more than one answer"),
+            ({"generationConfig": {"candidateCount": 2}}, "more than one answer"),
+        ],
+    )
+    def test_refuses_a_request_whose_cost_has_no_bound(self, record, extra, reason):
+        record.start().post_quietly({**BODY, **extra})
+        assert record.called == 0
+        assert reason in record.recorder.problems()[0]
+
     def test_refuses_a_request_without_an_output_limit(self, record):
         record.start().post_quietly({"model": "some-model"})
         assert record.called == 0
         assert "no output token limit" in record.recorder.problems()[0]
 
     @pytest.mark.parametrize(
-        "url", ["https://elsewhere.invalid/v1", "http://api.anthropic.com/v1/messages"]
+        "url",
+        [
+            "https://elsewhere.invalid/v1",
+            "http://api.anthropic.com/v1/messages",
+            "https://api.openai.com/v1/responses",
+        ],
     )
     def test_sends_keys_only_to_the_provider(self, record, url):
         record.start().post_quietly(url=url)
         assert record.called == 0
+
+    def test_a_response_without_usage_keeps_its_estimate(self, record):
+        record.reply = {"ok": True}
+        record.start().post()
+        assert record.budget.spent > 50
 
     def test_an_error_response_still_counts(self, record):
         record.status = 400
@@ -223,7 +296,7 @@ class TestLimits:
         ],
     )
     def test_worst_case(self, body):
-        assert worst_case_tokens(body, 100) == 60
+        assert worst_case_tokens(body, 100) == 110
         assert worst_case_tokens(None, 0) == 0
 
 
@@ -253,8 +326,61 @@ class TestRedactor:
         assert contains_key(base64.urlsafe_b64encode(KEY.encode()).decode(), [KEY])
         assert not contains_key("a", [KEY, ""])
 
+    def test_requests_lose_only_ids_a_response_returned(self):
+        r = Redactor()
+        real = "msgbatch_01ABCDEFGHJKLMNPQRST"
+        assert r.sent([real]) == [real]
+        r.json(real)
+        assert r.sent({"a": f"/{real}"}) == {"a": "/msgbatch_REPLAY0001"}
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            {"type": "redacted_thinking", "data": "abc"},
+            {"thoughtSignature": "abc"},
+            {"thought_signature": "abc"},
+        ],
+    )
+    def test_account_bound_values(self, block):
+        assert scan(json.dumps(block)) == ["account-bound value"]
+        assert scan(json.dumps(Redactor().json(block))) == []
+
+
+class TestPublicLogs:
+    def test_ids_are_replaced(self):
+        text = conftest.publishable("request_id: req_011CABCDEFGHJKLMNPQRST", [])
+        assert text == "request_id: req_REPLAY0001"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "organisation 0b2f8a1e-1c2d-4e3f-8a9b-0123456789ab",
+            "Incorrect API key provided: sk-" + "proj-****...abcd",
+            '"consumer": "projects/123456789012"',
+            f"key {KEY}",
+        ],
+    )
+    def test_anything_else_private_withholds_the_whole_text(self, text):
+        assert "withheld" in conftest.publishable(text, [KEY])
+
 
 class TestModes:
+    @pytest.fixture(autouse=True)
+    def _pinned_sdk(self, monkeypatch):
+        monkeypatch.setattr(conftest, "installed_version", conftest.pinned_version)
+
+    def test_recording_needs_the_pinned_sdk(self, monkeypatch):
+        monkeypatch.setattr(conftest, "installed_version", lambda provider: "0.0.1")
+        refusal = conftest.record_refusal({"ANTHROPIC_API_KEY": KEY}, "anthropic")
+        assert "0.0.1 is installed" in refusal
+
+    def test_the_ceiling_can_be_lowered_but_not_raised(self):
+        assert conftest._token_ceiling({}) == 300_000
+        assert conftest._token_ceiling({"ACCRUE_REPLAY_TOKEN_CEILING": "10"}) == 10
+        assert conftest._token_ceiling({"ACCRUE_REPLAY_TOKEN_CEILING": "9000000"}) == 300_000
+        with pytest.raises(pytest.UsageError):
+            conftest._token_ceiling({"ACCRUE_REPLAY_TOKEN_CEILING": "lots"})
+
     def test_recording_is_refused_in_ci(self):
         assert conftest.record_refusal({"CI": "true", "ANTHROPIC_API_KEY": KEY}, "anthropic")
         override = {"CI": "true", "ACCRUE_REPLAY_RECORD_IN_CI": "1", "ANTHROPIC_API_KEY": KEY}

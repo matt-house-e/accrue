@@ -108,8 +108,9 @@ The recorder
   `cassette(name, expect_status=400)`), so a rejected request cannot be blessed;
 - stores only the pinned headers, replaces provider ids with placeholders, and refuses to
   save a file that holds a key or fails the hygiene scan;
-- sends a key only to its provider's own host;
-- stops at a token ceiling (300,000, or lower with `ACCRUE_REPLAY_TOKEN_CEILING`);
+- sends only the chosen provider's key, only to that provider's own host, and follows no redirect;
+- reserves each request's worst case under a token ceiling (300,000, or lower with
+  `ACCRUE_REPLAY_TOKEN_CEILING`), and refuses tools and unlimited output;
 - does not run when `CI` is set, except in the workflow.
 
 A prompt cache lives for at least five minutes. Wait that long before re-recording a
