@@ -133,7 +133,9 @@ FunctionStep("fallback_lookup",
 )
 ```
 
-`run_if` and `skip_if` are mutually exclusive. Predicates receive `(row, prior_results)` and return a bool. Skipped rows get `None` for all fields (or the field's `default` if one is set on an LLMStep upstream).
+`run_if` and `skip_if` are mutually exclusive. Predicates receive `(row, prior_results)` and return a bool. A skipped FunctionStep writes `None` to its fields.
+
+A step is also skipped on any row where a step it `depends_on` errored or was skipped. Pass `run_on_upstream_error=True` to run it there anyway, with `None` for the failed step's fields. See [Error Handling](error-handling.md#dependents-of-a-failed-cell-are-skipped).
 
 ## Full parameter reference
 
@@ -147,6 +149,7 @@ FunctionStep(
     cache_version=None,        # Bump to invalidate cache on logic changes
     run_if=None,               # Predicate: (row, prior_results) -> bool
     skip_if=None,              # Predicate: (row, prior_results) -> bool
+    run_on_upstream_error=False,  # Run even where a depends_on step errored or was skipped
 )
 ```
 

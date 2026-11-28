@@ -102,11 +102,17 @@ class TestOnErrorRaise:
 
 class TestMultiStepErrors:
     @pytest.mark.asyncio
-    async def test_error_in_first_step_sentinels_propagate(self):
-        """Row fails in step 1 → step 2 sees None sentinel in prior_results."""
+    async def test_error_in_first_step_skips_dependent(self):
+        """Row fails in step 1 → step 2 is skipped there, not run on None (#167).
+
+        Calls ``execute()`` directly with no ``row_status``: the skip must not
+        depend on the caller asking for per-cell outcomes.
+        """
+        seen: list[object] = []
 
         def step_b_fn(ctx):
             prior_val = ctx.prior_results.get("f1")
+            seen.append(prior_val)
             return {"f2": f"got:{prior_val}"}
 
         p = Pipeline(
@@ -123,13 +129,41 @@ class TestMultiStepErrors:
         assert results[0]["f1"] == "f1_value_0"
         assert results[0]["f2"] == "got:f1_value_0"
 
-        # Row 1: step a failed (sentinel None), step b still runs and sees None
+        # Row 1: step a failed (sentinel None), step b never ran there
         assert results[1]["f1"] is None
-        assert results[1]["f2"] == "got:None"
+        assert results[1]["f2"] is None
+        assert seen == ["f1_value_0"]
 
-        # Only 1 error (from step a, row 1)
+        # Only 1 error (from step a, row 1) — a skip is not an error
         assert len(errors) == 1
         assert errors[0].step_name == "a"
+
+    async def test_error_in_first_step_sentinels_propagate_when_opted_out(self):
+        """``run_on_upstream_error=True`` keeps the old behaviour: step 2 sees None."""
+
+        def step_b_fn(ctx):
+            prior_val = ctx.prior_results.get("f1")
+            return {"f2": f"got:{prior_val}"}
+
+        p = Pipeline(
+            [
+                _failing_step("a", ["f1"], fail_indices={1}),
+                FunctionStep(
+                    "b",
+                    fn=step_b_fn,
+                    fields=["f2"],
+                    depends_on=["a"],
+                    run_on_upstream_error=True,
+                ),
+            ]
+        )
+        rows = [{"__idx": 0}, {"__idx": 1}]
+
+        results, errors, cost, _ = await p.execute(rows, all_fields={})
+
+        assert results[1]["f1"] is None
+        assert results[1]["f2"] == "got:None"
+        assert len(errors) == 1
 
 
 # -- RowError dataclass ------------------------------------------------------
