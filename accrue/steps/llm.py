@@ -481,9 +481,14 @@ class LLMStep:
         return {
             "version": PROMPT_VERSION,
             "outside_knowledge": bool(self.outside_knowledge),
-            # Both change the output rules and are not elsewhere in the key.
+            # The rest of what shapes the text. The key's own field specs leave out
+            # None defaults, `__` fields and list-form names.
             "structured_outputs": self._use_structured_outputs,
-            "list_fields": None if self._field_specs else list(self.fields),
+            "fields": {
+                name: spec.model_dump(exclude_unset=True)
+                for name, spec in self._field_specs.items()
+            }
+            or list(self.fields),
         }
 
     def _build_prompt(self, ctx: StepContext) -> PromptParts:

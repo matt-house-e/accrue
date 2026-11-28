@@ -47,7 +47,7 @@ For LLMStep:
 - Temperature and `max_tokens`
 - Custom `system_prompt` (hashed)
 - `system_prompt_header` (hashed)
-- For steps without a custom `system_prompt`: the version of the generated prompt, `outside_knowledge`, whether structured outputs are on, and the names of list-form fields
+- For steps without a custom `system_prompt`: the version of the generated prompt, `outside_knowledge`, whether structured outputs are on, and the fields in full (list-form names, `__` fields and `None` defaults included)
 - Grounding config (domains, location, max_searches, its `provider_kwargs`)
 - Output schema
 - `provider_kwargs` (so changing thinking mode or effort level re-runs the step)
