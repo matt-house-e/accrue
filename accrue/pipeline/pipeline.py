@@ -691,7 +691,9 @@ class Pipeline:
 
         If ``confirm=True``, a :meth:`plan` preview is printed first and you're
         prompted ``y/n`` before the full run proceeds; answering no raises
-        ``RuntimeError`` without running the rest of the dataset.
+        ``RuntimeError`` without running the rest of the dataset.  If every
+        sample row failed for an LLM step, the preview opens with a warning and
+        the prompt says there is no estimate; the default is still no.
 
         If ``run_log`` is set, an append-only JSONL event stream describing the
         run is written — ``True`` for ``.accrue/runs/<run_id>.jsonl`` under the
@@ -709,8 +711,12 @@ class Pipeline:
         (use ``await pipeline.run_async(data)`` in that case).
         """
         if confirm:
-            print(self.plan(data, config=config).summary())
-            answer = input("Proceed with the full run? [y/N] ").strip().lower()
+            preview = self.plan(data, config=config)
+            print(preview.summary())
+            question = "Proceed with the full run? [y/N] "
+            if preview.unestimated_steps:
+                question = "The sample failed and there is no estimate. Proceed anyway? [y/N] "
+            answer = input(question).strip().lower()
             if answer not in {"y", "yes"}:
                 raise RuntimeError("Pipeline run aborted at confirmation prompt.")
         try:

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `/accrue` skill and the API reference match the 1.6 API. (#191, #202)
 
 ### Fixed
+- `plan()` warns and gives no estimate when every sample row fails (for example a missing API key), instead of reporting 0 tokens. `run(confirm=True)` asks before going on. (#208)
 - An OpenAI reply cut off at `max_tokens` fails once with a clear error instead of being retried. (#207)
 - `GoogleClient(http_client=...)` works. The `google` extra now needs `google-genai>=1.46.0`. (#192)
 - Gemini 408, 429 and 5xx errors are retried. (#193)

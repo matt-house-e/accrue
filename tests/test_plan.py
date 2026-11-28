@@ -208,3 +208,112 @@ class TestRunConfirm:
         monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
         with pytest.raises(RuntimeError, match="aborted"):
             Pipeline([_double_step()]).run([{"i": 3}], confirm=True)
+
+
+# -- failed samples ------------------------------------------------------
+
+
+def _failing_client(message: str = "Missing credentials"):
+    client = AsyncMock()
+    client.complete = AsyncMock(side_effect=RuntimeError(message))
+    return client
+
+
+def _flaky_client(fail_on: set[int]):
+    """Fails on the given call numbers (0-based); otherwise 10/5 tokens."""
+    ok = _mock_client('{"x": "y"}').complete.return_value
+    calls = {"n": 0}
+
+    async def complete(*_args, **_kwargs):
+        n = calls["n"]
+        calls["n"] += 1
+        if n in fail_on:
+            raise RuntimeError("bad row")
+        return ok
+
+    client = AsyncMock()
+    client.complete = AsyncMock(side_effect=complete)
+    return client
+
+
+def _llm_step(client, name: str = "enrich", **kwargs) -> LLMStep:
+    return LLMStep(name=name, fields={"x": "do"}, structured_outputs=True, client=client, **kwargs)
+
+
+def _no_retry_config(tmp_path) -> EnrichmentConfig:
+    return EnrichmentConfig(cache_dir=str(tmp_path / "cache"), max_retries=0, max_workers=1)
+
+
+class TestPlanFailedSample:
+    def test_all_rows_failed_has_no_estimate(self, tmp_path):
+        data = [{"company": f"c{i}"} for i in range(50)]
+        plan = Pipeline([_llm_step(_failing_client())]).plan(
+            data, sample_size=5, config=_no_retry_config(tmp_path)
+        )
+        assert len(plan.sample_errors) == 5
+        assert plan.unestimated_steps == ["enrich"]
+        text = plan.summary()
+        # The warning comes first, before the step details.
+        assert text.index("WARNING") < text.index("• enrich")
+        assert "every sample row failed for step 'enrich'" in text
+        assert "Missing credentials" in text
+        full_run = next(line for line in text.splitlines() if "full run (est.)" in line)
+        assert "no estimate" in full_run
+        assert "tokens" not in full_run
+
+    def test_partial_failure_estimates_from_successful_rows(self, tmp_path):
+        data = [{"company": f"c{i}"} for i in range(20)]
+        plan = Pipeline([_llm_step(_flaky_client(fail_on={0, 1}))]).plan(
+            data, sample_size=4, config=_no_retry_config(tmp_path)
+        )
+        assert plan.unestimated_steps == []
+        # 2 successful rows at 10 prompt tokens each: 10 per row, times 20 rows.
+        assert plan.estimated_cost.total_prompt_tokens == 200
+        text = plan.summary()
+        assert "WARNING" not in text
+        assert "enrich: 2 of 4 sample row(s) failed" in text
+
+    def test_dependent_skipped_by_upstream_failure_has_no_estimate(self, tmp_path):
+        def boom(ctx: StepContext) -> dict[str, Any]:
+            raise ValueError("no input")
+
+        prep = FunctionStep("prep", fn=boom, fields=["p"])
+        enrich = _llm_step(_mock_client('{"x": "y"}'), depends_on=["prep"])
+        plan = Pipeline([prep, enrich]).plan(
+            [{"i": i} for i in range(5)], sample_size=3, config=_no_retry_config(tmp_path)
+        )
+        assert plan.unestimated_steps == ["enrich"]
+        assert "first error (prep): ValueError: no input" in plan.summary()
+
+    def test_cached_sample_does_not_warn(self, tmp_path):
+        data = [{"company": f"c{i}"} for i in range(6)]
+        config = _fresh_config(tmp_path)
+        pipeline = Pipeline([_llm_step(_mock_client('{"x": "y"}'))])
+        pipeline.plan(data, sample_size=2, config=config)
+        again = pipeline.plan(data, sample_size=2, config=config)
+        # Cached rows cost nothing, as documented. That is not a failure.
+        assert again.estimated_cost.total_tokens == 0
+        assert again.unestimated_steps == []
+        assert "WARNING" not in again.summary()
+
+    def test_function_only_pipeline_never_unestimated(self):
+        def boom(ctx: StepContext) -> dict[str, Any]:
+            raise ValueError("nope")
+
+        plan = Pipeline([FunctionStep("f", fn=boom, fields=["v"])]).plan([{"i": 1}])
+        assert plan.sample_errors
+        assert plan.unestimated_steps == []
+
+    def test_confirm_warns_and_defaults_to_no(self, tmp_path, monkeypatch, capsys):
+        prompts: list[str] = []
+
+        def fake_input(prompt: str = "") -> str:
+            prompts.append(prompt)
+            return ""
+
+        monkeypatch.setattr("builtins.input", fake_input)
+        pipeline = Pipeline([_llm_step(_failing_client())])
+        with pytest.raises(RuntimeError, match="aborted"):
+            pipeline.run([{"company": "a"}], config=_no_retry_config(tmp_path), confirm=True)
+        assert "WARNING" in capsys.readouterr().out
+        assert prompts == ["The sample failed and there is no estimate. Proceed anyway? [y/N] "]

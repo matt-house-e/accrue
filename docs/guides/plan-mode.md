@@ -28,7 +28,8 @@ capped — and reports:
 `plan.summary()` returns a human-readable preview as a string (print it, log it,
 or assert on it in a test). The structured fields are also available directly on
 the `PipelinePlan`: `steps`, `sample_rows`, `sample_outputs`, `sample_errors`,
-`total_rows`, `sample_size`, `sample_cost`, and `estimated_cost`.
+`total_rows`, `sample_size`, `sample_cost`, `estimated_cost` and
+`unestimated_steps`.
 
 ### Inspecting individual steps
 
@@ -72,6 +73,22 @@ Cost is reported in **tokens** (prompt / completion / total), matching how
 fresh dataset the estimate lands within roughly ±20% of the actual full run;
 treat it as a guardrail against surprises, not an invoice.
 
+### When sample rows fail
+
+Failed rows record no tokens, so the estimate uses only the rows that
+succeeded. If some sample rows fail for a step, `summary()` says how many.
+
+If every sample row fails for an LLM step, there is nothing to extrapolate
+from. A missing API key does this. The step is listed in
+`plan.unestimated_steps`, and `summary()` opens with a warning that names the
+step and its first error. The full-run line reads "no estimate" instead of
+0 tokens. Fix the error and plan again. A step whose rows were all skipped
+because an upstream step failed is listed too.
+
+Rows served from the cache count as successes. A second `plan()` over cached
+rows still reports zero tokens, with no warning: those rows really are free.
+Plan with `EnrichmentConfig(enable_caching=False)` to re-estimate them.
+
 ## Confirm before a big run
 
 For interactive scripts, `run(..., confirm=True)` wires the preview straight into
@@ -85,6 +102,9 @@ result = pipeline.run(df, confirm=True)
 
 The capped sample inside the plan still makes real (small) calls, so you see
 true sample outputs before deciding whether to spend on the whole set.
+
+If the plan has no estimate because every sample row failed, the prompt says so
+and asks "Proceed anyway?". The default is still no.
 
 ## Out of scope
 
