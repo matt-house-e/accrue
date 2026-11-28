@@ -155,7 +155,7 @@ class TestPlanSchemaRendering:
         )
         sp = next(s for s in plan.steps if s.name == "enrich")
         assert sp.kind == "llm"
-        assert sp.model == "gpt-4.1-mini"
+        assert sp.model == "gpt-6-luna"
         assert sp.response_format["type"] == "json_schema"
         assert "market_size" in sp.response_format["json_schema"]["schema"]["properties"]
         assert sp.system_prompt  # resolved, non-empty

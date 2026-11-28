@@ -32,11 +32,10 @@ class EnrichmentConfig:
     Defaults are optimized for speed on typical API tier accounts.
     Adjust max_workers based on your provider's rate limits.
 
-    Rate limit guidance (OpenAI GPT-4.1 nano/mini):
-      - Tier 1 ($5 spend):   max_workers=5-10   (500 RPM, 200K TPM)
-      - Tier 2 ($50 spend):  max_workers=20-50   (5K RPM, 2M TPM)
-      - Tier 3+ ($100+):     max_workers=50-100  (5K+ RPM, 4M+ TPM)
-      - Tier 5 ($1K+):       max_workers=100-200 (30K RPM, 150M TPM)
+    Rate limits depend on the provider, model and account tier: check your
+    provider's limits page. OpenAI's lowest paid tier allows 5,000 RPM and
+    2M TPM on gpt-6-luna (accrue's default), so max_workers=10-50 is safe;
+    raise it as your tier grows.
     """
 
     # === LLM Configuration ===

@@ -4,7 +4,7 @@ Accrue is provider-agnostic. It ships adapters for OpenAI, Anthropic, and Google
 
 ## OpenAI (default)
 
-No extra install needed. OpenAI is the default provider.
+No extra install needed. OpenAI is the default provider, and `gpt-6-luna` the default model: an `LLMStep` without `model=` uses it.
 
 ```python
 from accrue import Pipeline, LLMStep
@@ -12,7 +12,7 @@ from accrue import Pipeline, LLMStep
 pipeline = Pipeline([
     LLMStep("analyze",
         fields={"summary": "Summarize the company"},
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 ])
 ```
@@ -23,7 +23,7 @@ OpenAI uses the Responses API natively, which enables web search and structured 
 
 **Cached tokens:** OpenAI caches long prompt prefixes automatically and reports the hit as `cached_tokens` inside its input count (newer SDKs also report `cache_write_tokens`). Accrue moves them into `cache_read_tokens` and `cache_write_tokens`, so `prompt_tokens` is the uncached input, the same split as Anthropic. `total_tokens` is unchanged.
 
-**Temperature:** OpenAI reasoning models (the o-series, such as `o3` and `o4-mini`, and GPT-5 onwards) reject an explicit `temperature` with a 400. Accrue leaves it out for those model names, on the realtime and batch paths (where batch requests also send `max_completion_tokens` in place of `max_tokens`, which those models reject on Chat Completions), and logs a warning once if the dropped value was not `1.0`. The retired `-chat` variants (`gpt-5-chat-latest`) still get it; `chat-latest`, which replaced them, rejects any value but the default and does not. The gate is by model name only: GPT-5.1 and later accept `temperature` when reasoning effort is `none`, so for that case pass `provider_kwargs={"temperature": ..., "reasoning": {"effort": "none"}}`, which still overrides.
+**Temperature:** OpenAI reasoning models (the o-series, such as `o3`, and GPT-5 onwards, including the `gpt-6-luna` default) reject an explicit `temperature` with a 400. Accrue leaves it out for those model names, on the realtime and batch paths (where batch requests also send `max_completion_tokens` in place of `max_tokens`, which those models reject on Chat Completions), and logs a warning once if the dropped value was not `1.0`. The retired `-chat` variants (`gpt-5-chat-latest`) still get it; `chat-latest`, which replaced them, rejects any value but the default and does not. The gate is by model name only: GPT-5.1 and later accept `temperature` when reasoning effort is `none`, so for that case pass `provider_kwargs={"temperature": ..., "reasoning": {"effort": "none"}}`, which still overrides.
 
 ## Anthropic
 
@@ -104,7 +104,7 @@ from accrue import Pipeline, LLMStep
 pipeline = Pipeline([
     LLMStep("analyze",
         fields={"summary": "Summarize the company"},
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
     ),
 ])
 ```

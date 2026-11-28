@@ -48,7 +48,7 @@ pipeline = Pipeline([
             },
         },
         batch=True,    # Submit as a batch job instead of realtime API calls
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
     ),
 ])
 

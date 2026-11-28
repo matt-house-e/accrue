@@ -391,6 +391,7 @@ class TestOpenAITemperatureGate:
             "gpt-5",
             "gpt-5-mini",
             "gpt-5.1",
+            "gpt-6-luna",  # accrue's default (#207)
             "gpt-6.2-astra",
             # Rejects a non-default temperature on both endpoints, unlike the
             # retired gpt-5.x-chat-latest models it replaced.
@@ -564,6 +565,51 @@ class TestOpenAIErrors:
             await _complete(client)
         assert info.value.status_code is None
         assert info.value.is_rate_limit is False
+
+
+# -- #207: output cut off at max_tokens ---------------------------------------
+
+
+def _incomplete_reply(text, reason="max_output_tokens"):
+    return SimpleNamespace(
+        output_text=text,
+        output=[],
+        usage=None,
+        status="incomplete",
+        incomplete_details=SimpleNamespace(reason=reason),
+    )
+
+
+class TestOpenAITruncation:
+    @pytest.mark.asyncio
+    async def test_truncated_json_raises_non_retryable(self):
+        client = OpenAIClient(api_key="test")
+        client._client = _openai_inner(_incomplete_reply('{"f1": "cut o'))
+        with pytest.raises(LLMAPIError, match="truncated at max_tokens=10") as info:
+            await _complete(client, model="gpt-6-luna")
+        assert info.value.retryable is False
+        assert "reasoning" in str(info.value)
+
+    @pytest.mark.asyncio
+    async def test_empty_output_when_reasoning_used_the_budget(self):
+        client = OpenAIClient(api_key="test")
+        client._client = _openai_inner(_incomplete_reply(""))
+        with pytest.raises(LLMAPIError, match="truncated"):
+            await _complete(client, model="gpt-6-luna")
+
+    @pytest.mark.asyncio
+    async def test_complete_json_at_the_limit_is_kept(self):
+        client = OpenAIClient(api_key="test")
+        client._client = _openai_inner(_incomplete_reply('{"f1": "ok"}'))
+        resp = await _complete(client, model="gpt-6-luna")
+        assert resp.content == '{"f1": "ok"}'
+
+    @pytest.mark.asyncio
+    async def test_other_incomplete_reasons_pass_through(self):
+        client = OpenAIClient(api_key="test")
+        client._client = _openai_inner(_incomplete_reply("{", reason="content_filter"))
+        resp = await _complete(client, model="gpt-6-luna")
+        assert resp.content == "{"
 
 
 # -- response_format translation ---------------------------------------------

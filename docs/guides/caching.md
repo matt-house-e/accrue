@@ -10,7 +10,7 @@ Accrue provides two complementary persistence features: caching (skip redundant 
 from accrue import Pipeline, LLMStep, EnrichmentConfig
 
 pipeline = Pipeline([
-    LLMStep("analyze", fields={"summary": "Summarize the company"}, model="gpt-4.1-mini"),
+    LLMStep("analyze", fields={"summary": "Summarize the company"}, model="gpt-6-luna"),
 ])
 
 # Caching is on by default — no config flag needed.

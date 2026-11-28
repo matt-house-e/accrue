@@ -103,7 +103,7 @@ class LLMStep:
         name: str,
         fields: list[str] | dict[str, str | dict],
         depends_on: list[str] | None = None,
-        model: str = "gpt-4.1-mini",
+        model: str = "gpt-6-luna",
         temperature: float | None = None,
         max_tokens: int | None = None,
         system_prompt: str | None = None,
@@ -141,7 +141,9 @@ class LLMStep:
 
             depends_on: Names of steps whose outputs this step needs.  The
                 pipeline resolves these as DAG edges.
-            model: Model identifier passed to the LLM provider.
+            model: Model identifier passed to the LLM provider.  Defaults to
+                ``gpt-6-luna`` (OpenAI); ``claude-*`` picks Anthropic and
+                ``gemini-*`` Google.
             temperature: Sampling temperature.  Falls back to
                 ``config.temperature`` then ``0.2``.
             max_tokens: Maximum response tokens.  Falls back to

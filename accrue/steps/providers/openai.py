@@ -30,6 +30,7 @@ from .base import (
     BatchResult,
     LLMAPIError,
     LLMResponse,
+    is_json,
     reject_document_blocks,
 )
 
@@ -212,6 +213,20 @@ class OpenAIClient:
 
         # Extract content
         content = response.output_text or ""
+
+        # Output cut off at max_output_tokens.  Reasoning models (gpt-5.x and
+        # later, including the gpt-6-luna default) spend part of the budget on
+        # reasoning, so a low max_tokens can leave no room for the JSON.
+        # LLMStep's parse retry would resend the identical request only to be
+        # cut off again, so fail the row once with the fix in the message.
+        if _truncated_at_max_tokens(response) and not is_json(content):
+            raise LLMAPIError(
+                f"OpenAI response for model '{model}' was truncated at "
+                f"max_tokens={max_tokens}; the JSON is incomplete. Raise the "
+                f"step's max_tokens, or lower reasoning effort with "
+                f"provider_kwargs={{'reasoning': {{'effort': 'low'}}}}.",
+                retryable=False,
+            )
 
         # Extract citations from url_citation annotations
         citations = _extract_citations(response)
@@ -614,6 +629,14 @@ def _supports_temperature(model: str) -> bool:
     if "-chat" in name:
         return True
     return _NO_EXPLICIT_TEMPERATURE.match(name) is None
+
+
+def _truncated_at_max_tokens(response: Any) -> bool:
+    """Whether a Responses API *response* stopped at ``max_output_tokens``."""
+    if getattr(response, "status", None) != "incomplete":
+        return False
+    details = getattr(response, "incomplete_details", None)
+    return getattr(details, "reason", None) == "max_output_tokens"
 
 
 def _retry_after(exc: Any) -> float | None:

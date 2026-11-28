@@ -104,7 +104,7 @@ LLMStep(
     name: str,
     fields: list[str] | dict[str, str | dict],
     depends_on: list[str] | None = None,
-    model: str = "gpt-4.1-mini",              # claude-* → Anthropic, gemini-* → Google, else OpenAI
+    model: str = "gpt-6-luna",                # claude-* → Anthropic, gemini-* → Google, else OpenAI
     temperature: float | None = None,         # falls back to config.temperature (0.2); not sent where the model rejects it
     max_tokens: int | None = None,            # falls back to config.max_tokens (4000)
     system_prompt: str | None = None,         # replaces the generated system prompt entirely

@@ -65,7 +65,7 @@ class TestLLMStepConstruction:
     def test_defaults(self):
         step = LLMStep(name="llm", fields=["f1"])
         assert step.depends_on == []
-        assert step.model == "gpt-4.1-mini"
+        assert step.model == "gpt-6-luna"
         assert step.temperature is None
         assert step.max_tokens is None
         assert step._custom_system_prompt is None

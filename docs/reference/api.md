@@ -302,7 +302,7 @@ LLMStep(
     name: str,
     fields: list[str] | dict[str, str | dict],
     depends_on: list[str] | None = None,
-    model: str = "gpt-4.1-mini",
+    model: str = "gpt-6-luna",
     temperature: float | None = None,
     max_tokens: int | None = None,
     system_prompt: str | None = None,
