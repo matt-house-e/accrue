@@ -1,109 +1,50 @@
 # Web Search
 
-Accrue offers two approaches to web-augmented enrichment: the `web_search()` factory for explicit search-then-analyze pipelines, and the `grounding` parameter for provider-native search integrated into a single LLM call.
+Use `grounding=True` on an `LLMStep` when a field needs live data. The provider searches the web and answers in the same call, and the cited sources come back in a `sources` field.
 
-## Approach 1: web_search() factory
+For larger runs, `web_search()` splits the work into two steps: search first, then analyse. That costs one extra step, and in return the analysis step can use batch pricing and the research is cached on its own.
 
-`web_search()` returns an async callable for use with FunctionStep. It calls the OpenAI Responses API with web search enabled, returning the search context and source URLs.
-
-### Minimal example
+## Grounding (the default)
 
 ```python
-from accrue import Pipeline, FunctionStep, LLMStep, web_search
+from accrue import LLMStep, Pipeline
 
 pipeline = Pipeline([
-    FunctionStep("research",
-        fn=web_search("Research {company}: market position, recent news"),
-        fields=["__web_context", "sources"],
-    ),
-    LLMStep("analyze",
-        fields={"summary": "Summarize findings from the research"},
-        depends_on=["research"],
+    LLMStep("research",
+        fields={
+            "summary": "Summarize recent news about this company",
+            "stage": {"prompt": "Funding stage", "enum": ["Seed", "Series A", "Series B+", "Public", "Unknown"]},
+        },
+        model="claude-haiku-5-5",
+        grounding=True,
     ),
 ])
 
 result = pipeline.run([{"company": "Snowflake"}])
 ```
 
-The `__web_context` field (double underscore prefix) is passed to the LLMStep via `prior_results` but filtered from the final output. The `sources` field contains the cited URLs and appears in the output.
+Each provider uses its own search: OpenAI's Responses API `web_search` tool, Anthropic's web search server tool, or Google Search. On OpenAI and Anthropic the strict JSON schema still applies, so enums are enforced while the model searches. On Google, grounding falls back to JSON mode: accrue parses and validates the JSON, but the decoder doesn't enforce the schema.
 
-### Parameters
+### Configuration
 
-```python
-web_search(
-    query="Research {company}: {topic}",    # Template with {field} placeholders
-    model="gpt-4.1-mini",                   # Model for the search call
-    search_context_size="medium",            # "low", "medium" (default), "high"
-    api_key=None,                            # Falls back to OPENAI_API_KEY
-    include_sources=True,                    # Extract URL citations
-    user_location={"country": "US", "city": "New York"},  # Geographic bias
-    allowed_domains=["crunchbase.com", "sec.gov"],         # Restrict to these domains
-    tool_type="web_search",                  # "web_search" (GA) or "web_search_preview"
-)
-```
-
-**query**: Template string. Placeholders like `{company}` are filled from `ctx.row` and `ctx.prior_results`. Raises `ValueError` if a placeholder references a missing field.
-
-**search_context_size**: Controls how much search result context is included. `"low"` is cheapest, `"high"` gives the most context for complex research queries.
-
-**allowed_domains**: Restricts search results to specific domains (up to 100). Only works with `tool_type="web_search"` (the default GA endpoint).
-
-**tool_type**: `"web_search"` is the GA endpoint at $10/1K calls. `"web_search_preview"` is the legacy endpoint at $25/1K calls for non-reasoning models. GA supports domain filtering.
-
-### Return value
+Pass `True` for defaults, or a dict (or `GroundingConfig`) for more control:
 
 ```python
-{"__web_context": str, "sources": list[str]}
-```
+from accrue import GroundingConfig, LLMStep
 
-On API errors (rate limits, timeouts), the function degrades gracefully and returns `{"__web_context": "", "sources": []}`. Downstream LLM steps still work using the original row data.
-
-## Approach 2: grounding parameter
-
-The `grounding` parameter on LLMStep enables provider-native web search. The LLM decides when and what to search as part of its response generation.
-
-### Minimal example
-
-```python
-from accrue import Pipeline, LLMStep
-
-pipeline = Pipeline([
-    LLMStep("research",
-        fields={"summary": "Summarize recent news about this company"},
-        grounding=True,
-    ),
-])
-```
-
-### Configuration options
-
-Pass `True` for defaults, or a dict (or `GroundingConfig`) for fine-grained control:
-
-```python
-from accrue import LLMStep
-
-# Simple: provider decides everything
-LLMStep("research", fields={...}, grounding=True)
-
-# Configured: restrict domains and location
 LLMStep("research",
     fields={"summary": "Summarize recent news"},
     grounding={
         "allowed_domains": ["crunchbase.com", "sec.gov", "bloomberg.com"],
-        "blocked_domains": ["reddit.com", "quora.com"],
         "user_location": {"country": "GB", "city": "London"},
         "max_searches": 3,
     },
 )
 
-# Using GroundingConfig directly
-from accrue import GroundingConfig
-
 LLMStep("research",
     fields={"summary": "Summarize recent news"},
     grounding=GroundingConfig(
         allowed_domains=["crunchbase.com"],
-        user_location={"country": "US"},
         provider_kwargs={"search_context_size": "high"},  # OpenAI-specific
     ),
 )
@@ -111,73 +52,121 @@ LLMStep("research",
 
 ### Provider support
 
-Not all grounding options are supported by every provider. Unsupported options are silently ignored (with a warning logged).
+Options a provider doesn't support are ignored, with a warning in the log.
 
 | Feature | OpenAI | Anthropic | Google |
 |---------|--------|-----------|--------|
 | `allowed_domains` | Yes | Yes | No (warns) |
 | `blocked_domains` | No (warns) | Yes | Yes |
-| `user_location` | Yes | Yes | Yes |
-| `max_searches` | Ignored | Yes | Ignored |
+| `user_location` | Yes | Yes | No (warns) |
+| `max_searches` | No (warns) | Yes | No (warns) |
 | `provider_kwargs` | Merged into tool config | Merged into tool config | Merged into tool config |
+| Strict JSON schema | Yes | Yes | No (JSON mode) |
 
 ### Citations
 
-When grounding is enabled, source citations are automatically injected into the step output under the `sources` field. Each citation includes `url`, `title`, and `snippet`.
+Sources go into the step output under `sources`. Each one has `url`, `title` and `snippet`.
 
 ```python
-# Default: citations in "sources" field
 LLMStep("research", fields={...}, grounding=True)
-# Output row includes: {"summary": "...", "sources": [{"url": "...", "title": "...", "snippet": "..."}]}
+# Output row: {"summary": "...", "sources": [{"url": "...", "title": "...", "snippet": "..."}]}
 
-# Custom field name
-LLMStep("research", fields={...}, grounding=True, sources_field="refs")
-
-# Disable citation injection entirely
-LLMStep("research", fields={...}, grounding=True, sources_field=None)
+LLMStep("research", fields={...}, grounding=True, sources_field="refs")  # rename
+LLMStep("research", fields={...}, grounding=True, sources_field=None)    # drop
 ```
 
-The `sources_field` is not included in the cache key. Changing it does not invalidate cached results.
+With a strict schema the providers don't always return inline citations. Anthropic returns none, and OpenAI sometimes doesn't. In that case `sources` lists the pages the search returned (Anthropic) or consulted (OpenAI), with an empty `snippet`. That is every result, not only the ones the answer used.
 
-## When to use which
+`sources_field` is not part of the cache key, so changing it does not invalidate cached results.
 
-**Use `web_search()`** when you want:
-- Separate search and analysis steps (cache search results independently of LLM analysis)
-- Full control over the search query via templates
-- To inspect or transform search results before passing to the LLM
-- Consistent behavior across providers (always uses OpenAI Responses API for search)
+## Search then analyse: `web_search()`
 
-**Use `grounding`** when you want:
-- Simpler setup (one step instead of two)
-- The LLM to decide when and what to search based on context
-- Provider-native search (each provider uses its own search infrastructure)
-- Citations automatically attached to the response
-
-## Combining both approaches
-
-You can use `web_search()` for broad research and `grounding` for targeted follow-ups:
+`web_search()` returns an async function for a `FunctionStep`. It runs the search on its own and returns the findings as text, which the next `LLMStep` reads.
 
 ```python
+from accrue import FunctionStep, LLMStep, Pipeline, web_search
+
 pipeline = Pipeline([
-    FunctionStep("broad_research",
-        fn=web_search("Latest news and developments for {company}"),
-        fields=["__web_context", "initial_sources"],
+    FunctionStep("research",
+        fn=web_search("Research {company}: market position, recent news",
+                      model="claude-haiku-5-5"),
+        fields=["__web_context", "sources"],
     ),
-    LLMStep("deep_analysis",
-        fields={
-            "market_position": "Analyze current market position",
-            "recent_developments": "Key developments in the last 6 months",
-        },
-        depends_on=["broad_research"],
-        grounding=True,  # LLM can search for additional details
+    LLMStep("analyze",
+        fields={"summary": "Summarize the findings"},
+        model="claude-sonnet-5-5",
+        depends_on=["research"],
+        batch=True,
     ),
 ])
 ```
 
+Use it when:
+
+- **The analysis step should run at batch prices.** A grounded step can't use `batch=True`; an analysis step that only reads the research can, at 50% off.
+- **The research should be reused.** The search step is cached on its own, so changing the analysis prompt or model doesn't search again.
+- **The query should be explicit.** The query is a template you can read and audit, rather than whatever the model decides to search for.
+
+`__web_context` (double underscore) reaches the next step through `prior_results` and is left out of the final output. `sources` (a list of URLs) appears in the output. As with grounding, when the answer has no inline citations, `sources` lists every page the search returned or consulted.
+
+### Cost example
+
+An estimate for 1,000 companies, using prices checked on 2026-11-28 and assuming one search and about 10,000 tokens of search results per row:
+
+| Pipeline | Search | Analysis | Total |
+|----------|--------|----------|-------|
+| One step: `claude-sonnet-5-5`, `grounding=True` | $10 searches + ~$20 result tokens | ~$3 | ~$33 |
+| Two steps: `web_search()` on `claude-haiku-5-5`, analysis on `claude-sonnet-5-5` with `batch=True` | $10 searches + ~$1 result tokens | ~$4.50 | ~$15.50 |
+
+In the two-step version, changing the analysis prompt reruns only the analysis step (about $4.50). Check current prices before relying on these figures.
+
+### Choosing the provider
+
+The model name picks the provider, the same way `LLMStep` does:
+
+| Model | Provider | Default model | Key |
+|-------|----------|---------------|-----|
+| `claude-*` | Anthropic web search (`accrue[anthropic]`) | `claude-haiku-5-5` | `ANTHROPIC_API_KEY` |
+| `gemini-*` | Google Search (`accrue[google]`) | `gemini-3.1-flash-lite` | `GOOGLE_API_KEY` |
+| anything else | OpenAI Responses `web_search` | `gpt-6-luna` | `OPENAI_API_KEY` |
+
+With no `model`, the search runs on OpenAI with `gpt-6-luna`. Pass `client=` to use a configured adapter instead (for example `AnthropicClient(timeout=...)`); with a built-in adapter and no `model`, its provider's default model is used.
+
+### Parameters
+
+```python
+web_search(
+    query="Research {company}: {topic}",   # {field} placeholders from the row and prior results
+    model=None,                             # picks the provider; see the table above
+    client=None,                            # an adapter to use instead of building one
+    api_key=None,                           # else the provider's environment variable
+    include_sources=True,                   # return the cited URLs in "sources"
+    allowed_domains=["sec.gov"],            # OpenAI and Anthropic
+    user_location={"country": "US"},        # OpenAI and Anthropic
+    max_searches=2,                         # Anthropic only
+    search_context_size="medium",           # OpenAI only: "low", "medium", "high"
+    tool_type="web_search",                 # OpenAI only: or "web_search_preview" (legacy)
+    max_tokens=8192,                        # thinking and reasoning tokens count towards it
+    provider_kwargs=None,                   # merged into the provider call, as on LLMStep
+)
+```
+
+Options a provider doesn't support are dropped with one warning when the step is built. A missing placeholder in `query` raises `ValueError`.
+
+### Return value
+
+```python
+{"__web_context": str, "sources": list[str]}
+```
+
+`__web_context` is wrapped in a random boundary tag (`<untrusted-…>…</untrusted-…>`), so the next step treats page content as data rather than instructions.
+
+Rate limits, timeouts and 5xx errors are retried twice. If the search still fails, the step logs a warning and returns `{"__web_context": "", "sources": []}`, and the next step runs on the row data alone.
+
 ## Gotchas
 
-- `web_search()` always uses OpenAI (Responses API), regardless of what provider your LLMStep uses. You need a valid `OPENAI_API_KEY` even if your analysis step uses Anthropic or Google.
-- `grounding` and `batch=True` are mutually exclusive. Batch APIs do not support tool use (web search). You will get an error at step construction if both are set.
-- Structured outputs (`json_schema`) are disabled automatically when grounding is active on Anthropic and Google. Accrue falls back to `json_object` mode.
-- The `sources_field` name must not conflict with a declared field name. If your fields dict includes a key called `"sources"`, either rename it or set `sources_field` to a different name (or `None`).
-- Grounding config (domains, location, max_searches and the grounding config's own `provider_kwargs`) is included in the cache key, and so is the step's `provider_kwargs`. Changing these settings invalidates cached results. `sources_field` is not in the cache key.
+- `grounding` and `batch=True` can't be combined on one step; accrue raises an error when the step is built. Put the search in a `web_search()` step and batch the analysis.
+- On Google, grounding falls back to JSON mode. For a strict schema with Gemini, search in a `web_search()` step and analyse without grounding.
+- The `sources_field` name must not match a declared field. Rename the field, or set `sources_field` to another name or `None`.
+- Grounding settings are part of the cache key, so changing them reruns the step. `sources_field` is not.
+- Google Search grounding isn't available on the Gemini API free tier for Gemini 3 and later.

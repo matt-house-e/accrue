@@ -542,7 +542,7 @@
       },
       "web_search": {
         "kind": "function",
-        "signature": "(query: str, *, model: str = 'gpt-4.1-mini', search_context_size: str = 'medium', api_key: str | None = None, include_sources: bool = True, user_location: dict[str, str] | None = None, allowed_domains: list[str] | None = None, tool_type: str = 'web_search') -> Callable[[StepContext], Awaitable[dict[str, Any]]]"
+        "signature": "(query: str, *, model: str | None = None, search_context_size: str = 'medium', api_key: str | None = None, include_sources: bool = True, user_location: dict[str, str] | None = None, allowed_domains: list[str] | None = None, tool_type: str = 'web_search', client: LLMClient | None = None, max_searches: int | None = None, max_tokens: int = 8192, provider_kwargs: dict[str, Any] | None = None) -> Callable[[StepContext], Awaitable[dict[str, Any]]]"
       }
     }
   },

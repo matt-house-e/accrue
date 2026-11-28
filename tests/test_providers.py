@@ -855,8 +855,8 @@ class TestAnthropicClient:
         assert "output_config" not in call_kwargs
 
     @pytest.mark.asyncio
-    async def test_tools_disable_structured_outputs(self):
-        """When tools are passed, output_config is NOT set (incompatible with citations)."""
+    async def test_tools_keep_structured_outputs(self):
+        """With web search, output_config.format is still sent (checked against the API)."""
         self._install_mock_anthropic()
         from accrue.steps.providers.anthropic import AnthropicClient
 
@@ -891,7 +891,7 @@ class TestAnthropicClient:
         )
 
         call_kwargs = mock_inner.messages.create.call_args.kwargs
-        assert "output_config" not in call_kwargs
+        assert call_kwargs["output_config"] == {"format": {"type": "json_schema", "schema": schema}}
         assert "tools" in call_kwargs
         assert call_kwargs["tools"][0]["type"] == "web_search_20250305"
 
@@ -1031,8 +1031,8 @@ class TestAnthropicClient:
         assert result.citations[0].snippet == "The answer is 42."
 
     @pytest.mark.asyncio
-    async def test_grounding_schema_warning_fires_once_per_client(self, caplog):
-        """Warning fires exactly once per client across N complete() calls."""
+    async def test_sources_from_search_results_without_citations(self, caplog):
+        """Strict output returns no inline citations: sources come from the results."""
         self._install_mock_anthropic()
         from accrue.steps.providers.anthropic import AnthropicClient
 
@@ -1041,8 +1041,24 @@ class TestAnthropicClient:
             "type": "json_schema",
             "json_schema": {"name": "test", "schema": schema, "strict": True},
         }
+        result_block = SimpleNamespace(
+            type="web_search_tool_result",
+            content=[
+                SimpleNamespace(type="web_search_result", url="https://a.test/1", title="A"),
+                SimpleNamespace(type="web_search_result", url="https://b.test/2", title="B"),
+                SimpleNamespace(type="web_search_result", url="https://a.test/1", title="A"),
+            ],
+        )
+        errored_block = SimpleNamespace(
+            type="web_search_tool_result",
+            content=SimpleNamespace(type="web_search_tool_result_error", error_code="unavailable"),
+        )
         mock_response = SimpleNamespace(
-            content=[SimpleNamespace(text='{"f1": "val"}', type="text", citations=None)],
+            content=[
+                result_block,
+                errored_block,
+                SimpleNamespace(text='{"f1": "val"}', type="text", citations=None),
+            ],
             usage=SimpleNamespace(input_tokens=10, output_tokens=5),
         )
         mock_inner = MagicMock()
@@ -1052,104 +1068,18 @@ class TestAnthropicClient:
         client._client = mock_inner
 
         with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
-            for _ in range(5):
-                await client.complete(
-                    messages=[{"role": "user", "content": "hi"}],
-                    model="claude-sonnet-5-5",
-                    temperature=0.2,
-                    max_tokens=1000,
-                    response_format=response_format,
-                    tools=[{"type": "web_search"}],
-                )
-
-        warning_records = [
-            r
-            for r in caplog.records
-            if "structured output schema will not be enforced" in r.message
-        ]
-        assert len(warning_records) == 1
-
-    @pytest.mark.asyncio
-    async def test_grounding_schema_warning_fires_on_first_call(self, caplog):
-        """Warning fires on first call when grounding+schema both set (regression for #57)."""
-        self._install_mock_anthropic()
-        from accrue.steps.providers.anthropic import AnthropicClient
-
-        schema = {"type": "object", "properties": {"f1": {"type": "string"}}}
-        response_format = {
-            "type": "json_schema",
-            "json_schema": {"name": "test", "schema": schema, "strict": True},
-        }
-        mock_response = SimpleNamespace(
-            content=[SimpleNamespace(text='{"f1": "val"}', type="text", citations=None)],
-            usage=SimpleNamespace(input_tokens=10, output_tokens=5),
-        )
-        mock_inner = MagicMock()
-        mock_inner.messages.create = AsyncMock(return_value=mock_response)
-
-        client = AnthropicClient(api_key="test")
-        client._client = mock_inner
-
-        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
-            await client.complete(
+            result = await client.complete(
                 messages=[{"role": "user", "content": "hi"}],
                 model="claude-sonnet-5-5",
-                temperature=0.2,
+                temperature=1.0,
                 max_tokens=1000,
                 response_format=response_format,
                 tools=[{"type": "web_search"}],
             )
 
-        assert "structured output schema will not be enforced" in caplog.text
-
-    @pytest.mark.asyncio
-    async def test_grounding_schema_warning_fires_for_fresh_client(self, caplog):
-        """A second AnthropicClient instance emits its own warning (cache is per-instance)."""
-        self._install_mock_anthropic()
-        from accrue.steps.providers.anthropic import AnthropicClient
-
-        schema = {"type": "object", "properties": {"f1": {"type": "string"}}}
-        response_format = {
-            "type": "json_schema",
-            "json_schema": {"name": "test", "schema": schema, "strict": True},
-        }
-        mock_response = SimpleNamespace(
-            content=[SimpleNamespace(text='{"f1": "val"}', type="text", citations=None)],
-            usage=SimpleNamespace(input_tokens=10, output_tokens=5),
-        )
-        mock_inner = MagicMock()
-        mock_inner.messages.create = AsyncMock(return_value=mock_response)
-
-        # First client — exhaust its warning
-        client_a = AnthropicClient(api_key="test")
-        client_a._client = mock_inner
-        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
-            for _ in range(3):
-                await client_a.complete(
-                    messages=[{"role": "user", "content": "hi"}],
-                    model="claude-sonnet-5-5",
-                    temperature=0.2,
-                    max_tokens=1000,
-                    response_format=response_format,
-                    tools=[{"type": "web_search"}],
-                )
-
-        caplog.clear()
-
-        # Second client — must still fire its own warning
-        client_b = AnthropicClient(api_key="test")
-        client_b._client = mock_inner
-        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
-            await client_b.complete(
-                messages=[{"role": "user", "content": "hi"}],
-                model="claude-sonnet-5-5",
-                temperature=0.2,
-                max_tokens=1000,
-                response_format=response_format,
-                tools=[{"type": "web_search"}],
-            )
-
-        assert "structured output schema will not be enforced" in caplog.text
+        assert [c.url for c in result.citations] == ["https://a.test/1", "https://b.test/2"]
+        assert result.citations[1].title == "B"
+        assert "incompatible" not in caplog.text
 
 
 # -- AnthropicClient temperature handling (issue #109) -----------------------
@@ -1866,6 +1796,67 @@ class TestGoogleClient:
         assert "tools" in config
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("model", ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite"])
+    async def test_no_schema_with_search(self, model):
+        """With google_search the schema is not sent on any Gemini version yet."""
+        self._install_mock_google()
+        from accrue.steps.providers.google import GoogleClient
+
+        schema = {"type": "object", "properties": {"f1": {"type": "string"}}}
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {"name": "test", "schema": schema, "strict": True},
+        }
+        mock_client = MagicMock()
+        mock_client.aio.models.generate_content = AsyncMock(
+            return_value=SimpleNamespace(text="{}", candidates=None, usage_metadata=None)
+        )
+        client = GoogleClient(api_key="test")
+        client._client = mock_client
+
+        await client.complete(
+            messages=[{"role": "user", "content": "hi"}],
+            model=model,
+            temperature=1.0,
+            max_tokens=100,
+            response_format=response_format,
+            tools=[{"type": "web_search"}],
+        )
+
+        config = mock_client.aio.models.generate_content.call_args.kwargs["config"]
+        assert config["response_mime_type"] == "application/json"
+        assert "response_json_schema" not in config
+
+    @pytest.mark.asyncio
+    async def test_unsupported_search_options_warn(self, caplog):
+        """Google Search has no allow-list, location or search cap: each warns."""
+        self._install_mock_google()
+        from accrue.steps.providers.google import GoogleClient
+
+        mock_client = MagicMock()
+        mock_client.aio.models.generate_content = AsyncMock(
+            return_value=SimpleNamespace(text="hi", candidates=None, usage_metadata=None)
+        )
+        client = GoogleClient(api_key="test")
+        client._client = mock_client
+        tool = {
+            "type": "web_search",
+            "allowed_domains": ["a.test"],
+            "user_location": {"country": "GB"},
+            "max_searches": 2,
+        }
+        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.google"):
+            await client.complete(
+                messages=[{"role": "user", "content": "hi"}],
+                model="gemini-3.1-flash-lite",
+                temperature=1.0,
+                max_tokens=100,
+                tools=[tool],
+            )
+        for option in ("allowed_domains", "user_location", "max_searches"):
+            assert f"{option} is not supported" in caplog.text
+
+    @pytest.mark.asyncio
     async def test_grounding_citation_extraction(self):
         """Citations are extracted from grounding_metadata.grounding_chunks."""
         self._install_mock_google()
@@ -2309,13 +2300,23 @@ class TestAnthropicTruncation:
         return client
 
     @staticmethod
-    async def _complete(client):
+    async def _complete(client, response_format={"type": "json_object"}):  # noqa: B006
         return await client.complete(
             messages=[{"role": "user", "content": "x"}],
             model="claude-sonnet-5-5",
             temperature=None,
             max_tokens=100,
+            response_format=response_format,
         )
+
+    @pytest.mark.asyncio
+    async def test_truncated_free_text_is_kept(self, caplog):
+        """No response_format (a web_search() step): the partial text is returned."""
+        client = self._client("Acme was founded in", "max_tokens")
+        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
+            result = await self._complete(client, response_format=None)
+        assert result.content == "Acme was founded in"
+        assert "cut off at max_tokens=100" in caplog.text
 
     @pytest.mark.asyncio
     async def test_truncated_json_raises_non_retryable(self):

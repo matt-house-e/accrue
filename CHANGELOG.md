@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`web_search()` runs on Anthropic, OpenAI or Google.** The model name picks the provider, as `LLMStep` does, or pass `client=`. New `max_searches`, `max_tokens` and `provider_kwargs` parameters, and rate limits and 5xx errors are retried twice. (#201)
+
 ### Changed
+- **`web_search()`'s default model is `gpt-6-luna`** (was `gpt-4.1-mini`, which shuts down on 2027-01-14). Calls with no `model` still search through OpenAI. (#201)
+- **Grounding keeps the strict JSON schema on Anthropic**, which accepts a schema alongside web search. With a schema it returns no inline citations, so `sources` lists the search results. Google still falls back to JSON mode. (#201)
+- **A cut-off Anthropic answer with no schema is kept**, with a warning, instead of failing the row; a paused search turn and an incomplete OpenAI response also warn. (#201)
+- **Docs: the web search guide leads with `grounding=True`**, and presents `web_search()` as search then analyse, for batch pricing and cached research. (#201)
 - **The `/accrue` Claude Code skill and the API reference match the 1.6 API**, including Claude 5.x models, `plan()` cost estimates and checks against the installed package. (#191)
 - **Docs: `provider_kwargs` is part of the cache key**, as the code has it (the docs said it wasn't). The providers guide also shows a proxy `http_client` that works with `httpx2` or `httpx`, and the `/accrue` skill's OpenAI and Gemini models and prices are current. (#202)
 
@@ -16,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Gemini 5xx and 429 errors are retried.** google-genai's `ServerError` and `ClientError` were classified with no status code, so a 500 or 503 was never retried. They now carry their HTTP status; 408, 429 and 5xx are retryable. (#193)
 - **Cached and thinking tokens are counted for OpenAI and Gemini.** OpenAI `cached_tokens` (and `cache_write_tokens`, where the SDK reports it) and Gemini `cached_content_token_count` now fill the cache-token fields instead of `prompt_tokens`, and Gemini `thoughts_token_count` counts as output. (#194)
 - **OpenAI reasoning models no longer get `temperature`.** It is left out for the o-series and GPT-5 onwards (not `-chat` variants), which reject it, and their batch requests send `max_completion_tokens`; `provider_kwargs={"temperature": ...}` still forces it. (#195)
+- **Grounding on Google warns about `user_location` and `max_searches`.** Google Search has neither option; they were dropped silently. (#201)
+- **OpenAI grounding returns sources when the answer has no inline citations**, using the URLs each search consulted. (#201)
 - **OpenAI's `chat-latest` no longer gets `temperature`.** It rejects any value but the default, unlike the retired `gpt-5.x-chat-latest` models it replaced. (#202)
 
 ## [1.6.0] - 2026-11-28

@@ -182,6 +182,11 @@ class OpenAIClient:
         # Tools (e.g. web_search)
         if tools:
             kwargs["tools"] = _translate_tools(tools)
+            # The URLs each search consulted: the sources fallback when the
+            # answer carries no url_citation annotations (strict JSON output
+            # often has none).  web_search_preview does not offer it.
+            if any(t.get("type") == "web_search" for t in kwargs["tools"]):
+                kwargs["include"] = ["web_search_call.action.sources"]
 
         # Merge provider-specific kwargs (escape hatch for new features)
         if provider_kwargs:
@@ -212,9 +217,18 @@ class OpenAIClient:
 
         # Extract content
         content = response.output_text or ""
+        if getattr(response, "status", None) == "incomplete":
+            details = getattr(response, "incomplete_details", None)
+            logger.warning(
+                "OpenAI response for model '%s' is incomplete (%s); raise max_tokens "
+                "if it was cut off.",
+                model,
+                getattr(details, "reason", None) or "no reason given",
+            )
 
-        # Extract citations from url_citation annotations
-        citations = _extract_citations(response)
+        # Extract citations from url_citation annotations, else the URLs the
+        # searches consulted
+        citations = _extract_citations(response) or _extract_search_sources(response)
 
         # Extract usage
         usage = None
@@ -735,6 +749,22 @@ def _translate_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         translated.append(out)
     return translated
+
+
+def _extract_search_sources(response: Any) -> list[Citation]:
+    """URLs from ``web_search_call`` items (``include=["web_search_call.action.sources"]``)."""
+    citations: list[Citation] = []
+    seen_urls: set[str] = set()
+    for item in getattr(response, "output", None) or []:
+        if getattr(item, "type", None) != "web_search_call":
+            continue
+        action = getattr(item, "action", None)
+        for source in getattr(action, "sources", None) or []:
+            url = getattr(source, "url", "") or ""
+            if url and url not in seen_urls:
+                seen_urls.add(url)
+                citations.append(Citation(url=url))
+    return citations
 
 
 def _extract_citations(response: Any) -> list[Citation]:

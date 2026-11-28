@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -23,6 +24,14 @@ from accrue.utils.web_search import web_search
 @pytest.fixture(autouse=True)
 def _set_openai_key(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key-for-mocking")
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_sleep(monkeypatch):
+    """Retries on 429/timeouts back off with asyncio.sleep; skip the wait."""
+    ws_mod = importlib.import_module("accrue.utils.web_search")
+
+    monkeypatch.setattr(ws_mod.asyncio, "sleep", AsyncMock())
 
 
 # ---------------------------------------------------------------------------
@@ -52,7 +61,7 @@ def _mock_response(text: str = "Search result text", urls: list[str] | None = No
     text_part = SimpleNamespace(type="output_text", text=text, annotations=annotations)
     message_item = SimpleNamespace(type="message", content=[text_part])
 
-    return SimpleNamespace(output=[message_item])
+    return SimpleNamespace(output_text=text, output=[message_item], usage=None)
 
 
 # ---------------------------------------------------------------------------
@@ -94,7 +103,7 @@ class TestQueryFormatting:
             await fn(ctx)
 
             call_kwargs = mock_client.responses.create.call_args.kwargs
-            assert call_kwargs["input"] == "Research Acme in Tech"
+            assert call_kwargs["input"] == [{"role": "user", "content": "Research Acme in Tech"}]
 
     @pytest.mark.asyncio
     async def test_formats_from_prior_results(self):
@@ -109,7 +118,7 @@ class TestQueryFormatting:
             await fn(ctx)
 
             call_kwargs = mock_client.responses.create.call_args.kwargs
-            assert "prior data" in call_kwargs["input"]
+            assert "prior data" in call_kwargs["input"][0]["content"]
 
     @pytest.mark.asyncio
     async def test_missing_template_field_raises(self):
@@ -132,7 +141,7 @@ class TestQueryFormatting:
 class TestAPICall:
     @pytest.mark.asyncio
     async def test_passes_correct_params(self):
-        fn = web_search("test query", model="gpt-4.1", search_context_size="high")
+        fn = web_search("test query", model="gpt-6-luna", search_context_size="high")
         ctx = _make_ctx()
 
         with patch("openai.AsyncOpenAI") as mock_cls:
@@ -143,7 +152,7 @@ class TestAPICall:
             await fn(ctx)
 
             call_kwargs = mock_client.responses.create.call_args.kwargs
-            assert call_kwargs["model"] == "gpt-4.1"
+            assert call_kwargs["model"] == "gpt-6-luna"
             assert call_kwargs["tools"] == [{"type": "web_search", "search_context_size": "high"}]
 
     @pytest.mark.asyncio
@@ -600,7 +609,7 @@ class TestBraceEscapingInRowValues:
 
             call_kwargs = mock_client.responses.create.call_args.kwargs
             # The template {company} is expanded; the literal braces are preserved
-            assert "Acme" in call_kwargs["input"]
+            assert "Acme" in call_kwargs["input"][0]["content"]
 
 
 class TestAPIErrorLogsWarning:

@@ -1051,7 +1051,7 @@ AnthropicClient(
 )
 ```
 
-Adapter for Anthropic Claude models. Requires `pip install "accrue[anthropic]"`. Falls back to `ANTHROPIC_API_KEY` env var. Supports `web_search_20250305` server tool for grounding. Automatic prompt caching via `cache_control` on system messages. The only adapter that sends `LLMStep(attachments=...)` document blocks.
+Adapter for Anthropic Claude models. Requires `pip install "accrue[anthropic]"`. Falls back to `ANTHROPIC_API_KEY` env var. Supports `web_search_20250305` server tool for grounding, with the strict schema kept. Automatic prompt caching via `cache_control` on system messages. The only adapter that sends `LLMStep(attachments=...)` document blocks.
 
 `timeout` (seconds) is forwarded to `AsyncAnthropic`. Set it when `max_tokens` exceeds roughly 21,000 -- the SDK refuses a non-streaming request of that estimated duration unless a non-default timeout was configured.
 
@@ -1068,7 +1068,7 @@ GoogleClient(
 )
 ```
 
-Adapter for Google Gemini models. Requires `pip install "accrue[google]"`. Falls back to `GOOGLE_API_KEY` env var. Supports the `google_search` grounding tool. Structured outputs disabled when grounding is active (Gemini 2.x limitation).
+Adapter for Google Gemini models. Requires `pip install "accrue[google]"`. Falls back to `GOOGLE_API_KEY` env var. Supports the `google_search` grounding tool. With grounding, structured outputs fall back to JSON mode.
 
 Does not implement `BatchCapableLLMClient`.
 
@@ -1106,34 +1106,42 @@ Provider-agnostic API error for retry logic. Wraps provider-specific errors so `
 from accrue import web_search
 ```
 
-Factory returning an async callable for use with `FunctionStep`. Wraps the OpenAI Responses API web search tool.
+Factory returning an async callable for use with `FunctionStep`. Runs the search through Anthropic, OpenAI or Google, picked from the model name (`claude-*`, `gemini-*`, anything else OpenAI) or from `client`. See the [web search guide](../guides/web-search.md).
 
 ```python
 web_search(
     query: str,
     *,
-    model: str = "gpt-4.1-mini",
+    model: str | None = None,
     search_context_size: str = "medium",
     api_key: str | None = None,
     include_sources: bool = True,
     user_location: dict[str, str] | None = None,
     allowed_domains: list[str] | None = None,
     tool_type: str = "web_search",
+    client: LLMClient | None = None,
+    max_searches: int | None = None,
+    max_tokens: int = 8192,
+    provider_kwargs: dict[str, Any] | None = None,
 ) -> Callable[[StepContext], Awaitable[dict[str, Any]]]
 ```
 
 | Parameter | Description |
 |-----------|-------------|
 | `query` | Template string with `{field}` placeholders, formatted with `ctx.row` and `ctx.prior_results`. |
-| `model` | OpenAI model for the search call. Must support web search. |
-| `search_context_size` | `"low"` / `"medium"` / `"high"` -- amount of context from search results. |
-| `api_key` | OpenAI API key. Falls back to `OPENAI_API_KEY`. |
-| `include_sources` | Extract URL citations from the response. |
-| `user_location` | Geographic bias dict with keys: `country`, `city`, `region`, `timezone`. |
-| `allowed_domains` | Restrict results to these domains. Only with `tool_type="web_search"`. |
-| `tool_type` | `"web_search"` (GA, $10/1k) or `"web_search_preview"` (legacy, $25/1k). |
+| `model` | Search model; picks the provider. Default `gpt-6-luna` (OpenAI), `claude-haiku-5-5` (Anthropic) or `gemini-3.1-flash-lite` (Google); OpenAI when neither `model` nor `client` is set. |
+| `search_context_size` | OpenAI only: `"low"` / `"medium"` / `"high"`. |
+| `api_key` | Provider API key. Falls back to `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GOOGLE_API_KEY`. |
+| `include_sources` | Return the cited URLs in `sources`. |
+| `user_location` | Geographic bias dict with keys `country`, `city`, `region`, `timezone`. OpenAI and Anthropic. |
+| `allowed_domains` | Restrict results to these domains. OpenAI (`tool_type="web_search"` only) and Anthropic. |
+| `tool_type` | OpenAI only: `"web_search"` (GA) or `"web_search_preview"` (legacy). |
+| `client` | Adapter to run the search with. A built-in adapter also sets the provider; a custom one needs `model`. |
+| `max_searches` | Anthropic only: searches per row (`max_uses`). |
+| `max_tokens` | Output cap for the search call, thinking and reasoning included. |
+| `provider_kwargs` | Merged into the provider call, as on `LLMStep`. |
 
-Returns `{"__web_context": str, "sources": list[str]}`. On API error, returns empty strings/lists (graceful degradation).
+Options a provider doesn't support are dropped with a warning. Returns `{"__web_context": str, "sources": list[str]}`. Rate limits, timeouts and 5xx errors are retried twice; after that it logs a warning and returns empty context.
 
 ### `setup_logging()`
 

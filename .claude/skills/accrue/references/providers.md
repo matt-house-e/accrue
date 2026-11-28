@@ -132,10 +132,10 @@ LLMStep("research", fields={...}, grounding=GroundingConfig(
 | Provider | Implementation | Strict JSON schema |
 |----------|----------------|--------------------|
 | OpenAI | Responses API web search | Kept |
-| Anthropic | Web search server tool | **Off** for the step |
+| Anthropic | Web search server tool | Kept |
 | Google | Google Search | **Off** for the step |
 
-With the schema off, the model returns JSON as text and accrue parses and validates it, but enums aren't enforced by the decoder. For strict output with search, use a `web_search()` FunctionStep (OpenAI search) feeding an ungrounded `LLMStep`, or a grounded step feeding an ungrounded structuring step.
+With the schema off, the model returns JSON as text and accrue parses and validates it, but enums aren't enforced by the decoder. With strict output, Anthropic returns no inline citations, so `sources` lists the search results instead.
 
 Citations go to `sources` (rename with `sources_field=`, or `None` to drop them). Grounding can't be combined with `batch=True`.
 

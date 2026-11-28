@@ -250,5 +250,5 @@ LLMStep("sensitive",
 
 - Anthropic and Google require separate installs (`accrue[anthropic]`, `accrue[google]`). Import errors are deferred to instantiation, so you get a clear error message at runtime, not at import time.
 - When using `base_url`, the OpenAI adapter switches from Responses API to Chat Completions. Features that rely on Responses API (native web search) are not available.
-- Structured outputs are disabled automatically when grounding is active on Anthropic and Google, because those providers do not support tool use and structured output simultaneously.
+- With grounding, structured outputs stay on for OpenAI and Anthropic. Google falls back to JSON mode.
 - The `client=` parameter overrides `api_key=` and `base_url=`. If you pass a pre-configured client, those other parameters are ignored.

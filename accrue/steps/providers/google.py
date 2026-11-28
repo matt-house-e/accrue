@@ -32,8 +32,9 @@ class GoogleClient:
     Requires: pip install 'accrue[google]'
 
     Supports the ``google_search`` grounding tool.  When grounding is active,
-    structured outputs (``response_json_schema``) are disabled because the
-    combination is unsupported on Gemini 2.x models.
+    structured outputs (``response_json_schema``) are not sent: Gemini 2.x
+    rejects the combination, and Google's support on Gemini 3+ is a preview
+    not yet checked with a live call.  The request falls back to JSON mode.
     """
 
     def __init__(
@@ -102,8 +103,8 @@ class GoogleClient:
             if response_format:
                 fmt_type = response_format.get("type")
                 if fmt_type == "json_schema":
-                    # Structured outputs: extract schema, pass as response_json_schema
-                    # IMPORTANT: incompatible with google_search on Gemini 2.x
+                    # Structured outputs: extract schema, pass as response_json_schema.
+                    # Not with google_search (see the class docstring).
                     if not gemini_tools:
                         inner = response_format.get("json_schema", {})
                         schema = inner.get("schema", {})
@@ -287,6 +288,17 @@ def _translate_tools(tools: list[dict[str, Any]], types: Any) -> list[Any]:
             if "allowed_domains" in tool:
                 logger.warning(
                     "GoogleClient: allowed_domains is not supported by Google Search. "
+                    "The parameter will be ignored."
+                )
+            # Google Search has no approximate-location or search-count option
+            if "user_location" in tool:
+                logger.warning(
+                    "GoogleClient: user_location is not supported by Google Search. "
+                    "The parameter will be ignored."
+                )
+            if "max_searches" in tool:
+                logger.warning(
+                    "GoogleClient: max_searches is not supported by Google Search. "
                     "The parameter will be ignored."
                 )
             # Merge provider-specific kwargs (pass-through)

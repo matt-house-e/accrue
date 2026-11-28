@@ -256,5 +256,5 @@ Note: `system_prompt_header` is ignored when `system_prompt` is set.
 
 - Field specs are validated at construction time. A typo like `"typ": "Number"` raises immediately (thanks to `extra="forbid"` on the FieldSpec model).
 - The `default` key only triggers on LLM refusals (e.g., "N/A", "Unable to determine"). If the LLM returns an actual value, `default` is not applied.
-- Structured outputs (`json_schema`) are disabled automatically when grounding is active on Anthropic and Google, because those providers do not support tool use with structured output simultaneously.
+- With grounding, structured outputs (`json_schema`) stay on for OpenAI and Anthropic. Google falls back to JSON mode.
 - When using list fields (`["field1", "field2"]`), Accrue cannot auto-generate `json_schema` because there are no specs to derive a schema from. Use dict fields for structured outputs.

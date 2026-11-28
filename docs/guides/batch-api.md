@@ -123,7 +123,7 @@ The Anthropic adapter uses the Message Batches API. System messages automaticall
 
 ## Constraints and gotchas
 
-- **Incompatible with `grounding`.** Batch APIs do not support tool use (web search). Setting both `batch=True` and `grounding=True` raises a `PipelineError` at construction time.
+- **Incompatible with `grounding`.** Accrue's batch path sends no tools, so setting both `batch=True` and `grounding=True` raises a `PipelineError` at construction time. Search in a `web_search()` step first, then batch the analysis.
 - **Client must be batch-capable.** The built-in OpenAI and Anthropic adapters are. Clients that only implement `LLMClient` fall back to realtime execution with a logged warning.
 - **`base_url` disables batch.** OpenAI-compatible gateways (OpenRouter, Groq, Together, vLLM, Ollama) implement chat completions but not the batch endpoints, so `OpenAIClient` with a `base_url` set reports itself as not batch-capable. A step combining `batch=True` with `base_url` runs in realtime at standard pricing and warns; calling `submit_batch()` on such a client directly raises a `StepError`.
 - **Long-running.** Batches can take minutes to hours depending on provider load and batch size. The `batch_timeout` config (default 24 hours) controls the maximum wait.

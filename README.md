@@ -153,7 +153,7 @@ accrue watch               # opens the latest run in your browser
 
 - **Batch API** -- `LLMStep(batch=True)` for 50% cost savings via OpenAI and Anthropic batch endpoints. Cache-aware, auto-chunking, realtime fallback on failures. [Batch guide](docs/guides/batch-api.md)
 
-- **Web search and grounding** -- `web_search()` factory for search-then-analyze pipelines, or `grounding=True` for native provider web search with normalized citations. [Web search guide](docs/guides/web-search.md)
+- **Web search** -- `grounding=True` searches with the provider's own web search tool (OpenAI, Anthropic, Google) and returns cited sources. `web_search()` runs the search as its own step, so the analysis can use batch pricing and cached research. [Web search guide](docs/guides/web-search.md)
 
 - **Attachments** -- `LLMStep(attachments="documents")` sends each row's PDFs to the model as document blocks instead of making you extract the text first. Cached by content, placeholdered in run logs. Anthropic today. [Attachments guide](docs/guides/attachments.md)
 
