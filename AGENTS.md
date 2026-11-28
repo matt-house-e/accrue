@@ -7,7 +7,7 @@ or `backlog`, not code.
 | What | Trigger | Where |
 |---|---|---|
 | `@claude` bot | Comment `@claude <ask>` on an issue, PR or review (`@claude review` for a PR review) | `.github/workflows/claude.yml` |
-| Claude PR review | Every non-draft PR from this repo (opened, push, ready, reopened); advisory, not required | `.github/workflows/claude-review.yml` |
+| Claude PR review | Every non-draft PR from this repo (opened, push, ready, reopened); advisory, not required; Max plan via `CLAUDE_CODE_OAUTH_TOKEN` | `.github/workflows/claude-review.yml` |
 | Repo maintenance | Monthly (1st, 06:00 UTC), or run by hand. Its price sweep re-checks provider prices and deprecations and opens one PR when they changed | `.github/workflows/maintenance.yml` |
 | Issue triage | New issue: an accrue pipeline labels it | `accrue-triage.yml` + `.github/scripts/triage_issue.py` |
 | Private-terms check | PRs, issues, comments and reviews | `.github/workflows/private-terms.yml` |
@@ -23,9 +23,15 @@ The PR review is advisory: inline comments plus one summary, never an approval. 
 run warns and stays green, and it is not a required check. Fork PRs skip it with a notice;
 comment `@claude review` there. It is pinned by SHA, not `@v1` (see the file's header).
 
-**Secrets** (Settings, Secrets and variables, Actions): `ANTHROPIC_API_KEY` for the bot,
-maintenance and triage; `PRIVATE_TERMS` for the private-terms check. Triage skips with a
-warning, not a failure, when the key is missing, rejected or out of credit.
+**Secrets** (Settings, Secrets and variables, Actions):
+
+- `CLAUDE_CODE_OAUTH_TOKEN` for the PR review and the `@claude` bot. Create it with
+  `claude setup-token` on Matt's Max plan, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN`.
+  Both run Claude Code, which API credit doesn't cover, so they count against Max usage
+  limits instead. Without the token they warn and skip; they never fall back to the API key.
+- `ANTHROPIC_API_KEY` for triage, maintenance and accrue's own API calls. Triage skips
+  with a warning, not a failure, when the key is missing, rejected or out of credit.
+- `PRIVATE_TERMS` for the private-terms check.
 
 ## Private terms guard
 
@@ -59,7 +65,7 @@ To add a term, append it to the local file, then
   tools with `--allowedTools`; the `@claude` bot does not.
 - Triage uses Haiku on one row per issue.
 - The PR review uses Sonnet with `--max-turns 30`, read and comment tools only, on every push to a
-  PR; a push mid-review cancels the old run. Each run's cost and time are in its job
-  summary. To turn it off, comment out its `on:` block or disable the workflow
+  PR; a push mid-review cancels the old run. It uses Max usage, not API credit; each run's time
+  and tokens are in its job summary. To turn it off, comment out its `on:` block or disable the workflow
   (`gh workflow disable claude-review.yml`).
 - To pause a workflow, comment out its `on:` block rather than deleting the file.
