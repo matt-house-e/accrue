@@ -34,7 +34,7 @@ def _extract(ctx):
 
 
 def _verify(ctx):
-    # Mirrors amana's verify step: a flag only when the upstream value is
+    # Mirrors a downstream verify step: a flag only when the upstream value is
     # missing, None for every good row.
     value = ctx.prior_results.get("value")
     return {"flag": None if value else "nothing extracted", "checked": True}
@@ -87,7 +87,7 @@ class TestRowStatus:
 
         good = result.data[ok]
         assert good["idx"].tolist() == [0, 2, 3]
-        # The amana check, written the obvious way, now gives the right answer.
+        # The downstream check, written the obvious way, now gives the right answer.
         assert not any(bool(flag) for flag in good["flag"])
 
     def test_list_input_gets_a_positional_frame(self):

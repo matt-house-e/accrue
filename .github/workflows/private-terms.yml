@@ -1,0 +1,86 @@
+name: Private terms
+
+# Fails when a PR's added lines, a PR or issue title/body, or a comment contains
+# a term from the PRIVATE_TERMS repo secret (newline-separated, case-insensitive
+# substring match): client names and the like that must never appear in this
+# public repo. The log says only where a term matched, never which one.
+# Fork PRs get no secrets, so the check skips cleanly there.
+# Local twin: .claude/hooks/private_terms.py (see AGENTS.md).
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out (PR diff only)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Write the PR's added lines to a file
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --no-color --no-ext-diff --unified=0 "$BASE_SHA...$HEAD_SHA" \
+            | grep '^+' | grep -v '^+++' > "$RUNNER_TEMP/added.txt" || true
+
+      - name: Check for private terms
+        env:
+          PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+          EVENT: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+
+          terms = [t.strip().lower() for t in os.environ.get("PRIVATE_TERMS", "").splitlines() if t.strip()]
+          if not terms:
+              print("PRIVATE_TERMS is empty or unavailable (fork PR?); skipping.")
+              sys.exit(0)
+
+          event = os.environ["EVENT"]
+          if event == "pull_request":
+              added = Path(os.environ["RUNNER_TEMP"], "added.txt")
+              places = {
+                  "the PR title": os.environ.get("PR_TITLE", ""),
+                  "the PR body": os.environ.get("PR_BODY", ""),
+                  "the PR diff": added.read_text(encoding="utf-8", errors="replace") if added.exists() else "",
+              }
+          elif event == "issues":
+              places = {
+                  "the issue title": os.environ.get("ISSUE_TITLE", ""),
+                  "the issue body": os.environ.get("ISSUE_BODY", ""),
+              }
+          else:
+              places = {"the comment": os.environ.get("COMMENT_BODY", "")}
+
+          failed = False
+          for where, text in places.items():
+              low = text.lower()
+              if any(t in low for t in terms):
+                  print(f"::error::a private term matched in {where}")
+                  failed = True
+          if failed:
+              print("Reword it to describe the shape of the case (CLAUDE.md: 'Public repo: no client context').")
+              sys.exit(1)
+          print("No private terms found.")
+          PY

@@ -33,6 +33,14 @@ theirs too — a version conflict we import is one they have to solve. Base deps
 **Out-of-scope proposals** get labelled `wontfix` or `backlog` with a one-line rationale.
 Don't build them, and don't leave them open to dilute the roadmap.
 
+## Public repo: no client context
+
+This repo is public. Never name clients, client projects, people or client data in
+code, tests, docs, commits, issues, PRs or release notes, even when a bug came from
+client work. Describe the shape of the case instead ("a contract-analysis project with
+25 `{value, source}` fields", "a downstream verify step"). Generic field names are fine.
+A local hook and a CI check enforce a list of private terms (see AGENTS.md).
+
 ## Commands
 
 ```bash

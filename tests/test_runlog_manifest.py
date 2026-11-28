@@ -341,8 +341,9 @@ class _SourcedDC:
 
 
 class _SourcedSchema(BaseModel):
-    """amana's nested ``{value, source}`` fields (#170), beside the annotations
-    that have to share the field with a spec (scalar, ``Union``, ``Literal``)."""
+    """Nested ``{value, source}`` fields as a contract-analysis project uses them
+    (#170), beside the annotations that have to share the field with a spec
+    (scalar, ``Union``, ``Literal``)."""
 
     term: _Sourced
     notice: _Sourced | None = None
@@ -405,7 +406,7 @@ class TestManifestCustomSchemaTypes:
         assert fields["term_dc"]["type"] == "object"
 
     def test_spec_enum_kept_on_a_nested_model(self):
-        # amana's enum fields: the options constrain the inner ``value``, so the
+        # Enum fields of that shape: the options constrain the inner ``value``, so the
         # field is still an object, and the options still reach the Overview.
         kind = self._fields()["kind"]
         assert kind["type"] == "object"
