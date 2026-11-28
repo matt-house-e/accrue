@@ -122,7 +122,7 @@ pipeline = Pipeline([
     LLMStep("company_research", fields={
         "__company_context": "Company background: products, market position, recent developments. 2-3 paragraphs.",
         "company_size": {"prompt": "Size category", "enum": ["Startup", "SMB", "Mid-Market", "Enterprise", "Unknown"]},
-    }, grounding=True, structured_outputs=False),   # needed for the __ field on accrue 1.7.0 and earlier
+    }, grounding=True),
     LLMStep("person_research", fields={
         "role_fit": {"prompt": "Relevance of this person's role to our product, given the company context",
                      "enum": ["High", "Medium", "Low"]},

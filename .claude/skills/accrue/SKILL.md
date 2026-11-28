@@ -18,14 +18,14 @@ The steps below are the usual order, not a checklist. Skip what the request alre
 
 ## The installed package is the source of truth
 
-This file describes accrue 1.6. Signatures change between releases, so check before writing code, and trust `help()` over anything written here:
+This file describes accrue 1.8. Signatures change between releases, so check before writing code, and trust `help()` over anything written here:
 
 ```bash
 python -c "import accrue; print(accrue.__version__); print(sorted(accrue.__all__))"
 python -c "import accrue; help(accrue.LLMStep)"   # likewise Pipeline.run, Pipeline.plan, EnrichmentConfig
 ```
 
-If accrue is missing or older than 1.6, install it with the extra for the provider in use: `pip install -U accrue` (OpenAI), `"accrue[anthropic]"` (Claude), `"accrue[google]"` (Gemini). Python 3.10+.
+If accrue is missing or older than 1.8, install it with the extra for the provider in use: `pip install -U accrue` (OpenAI), `"accrue[anthropic]"` (Claude), `"accrue[google]"` (Gemini). Python 3.10+.
 
 The provider follows the model name, and so does the API key: `claude-*` needs `ANTHROPIC_API_KEY`, `gemini-*` needs `GOOGLE_API_KEY`, anything else needs `OPENAI_API_KEY`. Choose a model the user has a key for. Accrue does not load `.env` itself, so a script that relies on one starts with `from dotenv import load_dotenv; load_dotenv()`. If no key is set, stop and say which variable to set. Don't ask for the key in chat: it would end up in the transcript.
 
@@ -72,7 +72,9 @@ A model that has no way to say "not stated" will invent something, and an invent
 | `enum` | Add a member: `"Unknown"`, `"Not stated"`, or `"Other"` for things outside the list |
 | Free text (`String`) | Say "or `unknown` if it is not stated" and set `"default": None`; accrue turns that phrase into an empty cell |
 | `List[String]` | An empty list |
-| `Number`, `Boolean`, `Date` | In accrue 1.7.0 and earlier, field specs alone can't do it: the schema demands a value, so a listing with no price still gets a number. Use a Pydantic model with `float \| None` as `schema=` (below), which works on every version. Later releases also accept `"default": None` on the spec |
+| `Number`, `Boolean`, `Date` | Set `"default": None` on the spec and say "null if not stated" in the prompt. On accrue 1.7.0 and earlier that has no effect for these types (the schema demands a value, so a listing with no price still gets a number): there, use a Pydantic model with `float \| None` as `schema=` (below) |
+
+A custom `schema=` is also the way to get nested objects, or exact control of the types:
 
 ```python
 from pydantic import BaseModel

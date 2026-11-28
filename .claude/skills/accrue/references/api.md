@@ -1,6 +1,6 @@
 # Accrue API Reference
 
-Written for `accrue>=1.6`. Signatures drift between releases, so check the installed package before relying on any line here:
+Written for `accrue>=1.8`. Signatures drift between releases, so check the installed package before relying on any line here:
 
 ```bash
 python -c "import accrue; print(accrue.__version__); print(sorted(accrue.__all__))"

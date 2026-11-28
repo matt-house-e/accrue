@@ -78,7 +78,7 @@ nav:
       - Installation: getting-started/installation.md
       - Quickstart: getting-started/quickstart.md
       - Core concepts: getting-started/core-concepts.md
-      - Claude Code skill: getting-started/claude-code-skill.md
+      - The accrue skill: getting-started/claude-code-skill.md
   - Guides:
       - Field specifications: guides/field-specifications.md
       - Configuration: guides/configuration.md
