@@ -299,13 +299,29 @@ class AnthropicClient:
         # Output cut off at max_tokens: the JSON is incomplete, and LLMStep's
         # parse retry would resend the identical request (every attachment
         # included) only to be cut off again.  Fail the row once, loudly.
-        if getattr(response, "stop_reason", None) == "max_tokens" and not _is_json(content):
+        stop_reason = getattr(response, "stop_reason", None)
+        if stop_reason == "max_tokens" and not response_format:
+            # Free text (e.g. a web_search() step): keep what came back.
+            logger.warning(
+                "Anthropic response for model '%s' was cut off at max_tokens=%s.",
+                model,
+                max_tokens,
+            )
+        elif stop_reason == "max_tokens" and not _is_json(content):
             raise LLMAPIError(
                 f"Anthropic response for model '{model}' was truncated at "
                 f"max_tokens={max_tokens}; the JSON is incomplete. Raise the "
                 f"step's max_tokens (above ~21,000 also pass "
                 f"AnthropicClient(timeout=...)).",
                 retryable=False,
+            )
+
+        if stop_reason == "pause_turn":
+            # The server-side search loop paused; accrue does not resume it.
+            logger.warning(
+                "Anthropic paused a long search turn for model '%s'; the answer may "
+                "be incomplete. Lower max_searches to keep turns short.",
+                model,
             )
 
         # Extract citations from web_search_result_location blocks.  With

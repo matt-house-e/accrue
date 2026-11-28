@@ -1068,7 +1068,7 @@ GoogleClient(
 )
 ```
 
-Adapter for Google Gemini models. Requires `pip install "accrue[google]"`. Falls back to `GOOGLE_API_KEY` env var. Supports the `google_search` grounding tool. With grounding, the strict schema is sent to Gemini 3 and later; Gemini 2.x falls back to JSON mode.
+Adapter for Google Gemini models. Requires `pip install "accrue[google]"`. Falls back to `GOOGLE_API_KEY` env var. Supports the `google_search` grounding tool. With grounding, structured outputs fall back to JSON mode.
 
 Does not implement `BatchCapableLLMClient`.
 

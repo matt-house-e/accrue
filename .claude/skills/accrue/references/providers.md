@@ -133,7 +133,7 @@ LLMStep("research", fields={...}, grounding=GroundingConfig(
 |----------|----------------|--------------------|
 | OpenAI | Responses API web search | Kept |
 | Anthropic | Web search server tool | Kept |
-| Google | Google Search | Kept on Gemini 3+; **off** on Gemini 2.x |
+| Google | Google Search | **Off** for the step |
 
 With the schema off, the model returns JSON as text and accrue parses and validates it, but enums aren't enforced by the decoder. With strict output, Anthropic returns no inline citations, so `sources` lists the search results instead.
 

@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **`web_search()`'s default model is `gpt-6-luna`** (was `gpt-4.1-mini`, which shuts down on 2027-01-14). Calls with no `model` still search through OpenAI. (#201)
-- **Grounding keeps the strict JSON schema on Anthropic and Gemini 3+**, which now accept a schema alongside web search. With a schema Anthropic returns no inline citations, so `sources` lists the search results. Gemini 2.x still falls back to JSON mode. (#201)
+- **Grounding keeps the strict JSON schema on Anthropic**, which accepts a schema alongside web search. With a schema it returns no inline citations, so `sources` lists the search results. Google still falls back to JSON mode. (#201)
+- **A cut-off Anthropic answer with no schema is kept**, with a warning, instead of failing the row; a paused search turn and an incomplete OpenAI response also warn. (#201)
 - **Docs: the web search guide leads with `grounding=True`**, and presents `web_search()` as search then analyse, for batch pricing and cached research. (#201)
 - **The `/accrue` Claude Code skill and the API reference match the 1.6 API**, including Claude 5.x models, `plan()` cost estimates and checks against the installed package. (#191)
 - **Docs: `provider_kwargs` is part of the cache key**, as the code has it (the docs said it wasn't). The providers guide also shows a proxy `http_client` that works with `httpx2` or `httpx`, and the `/accrue` skill's OpenAI and Gemini models and prices are current. (#202)

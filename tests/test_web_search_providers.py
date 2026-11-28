@@ -468,3 +468,61 @@ class TestCustomClient:
     def test_invalid_max_searches(self):
         with pytest.raises(ValueError, match="max_searches"):
             web_search("Q", max_searches=0)
+
+
+# ---------------------------------------------------------------------------
+# Incomplete and mismatched calls
+# ---------------------------------------------------------------------------
+
+
+class TestIncomplete:
+    @pytest.mark.asyncio
+    async def test_empty_text_degrades_with_warning(self, caplog):
+        client, _ = _openai_client(_openai_reply("", []))
+        with caplog.at_level(logging.WARNING, logger="accrue.utils.web_search"):
+            out = await web_search("Q", client=client)(_ctx())
+        assert out == {"__web_context": "", "sources": []}
+        assert "returned no text" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_openai_incomplete_warns(self, caplog):
+        reply = _openai_reply("partial", [])
+        reply.status = "incomplete"
+        reply.incomplete_details = SimpleNamespace(reason="max_output_tokens")
+        client, _ = _openai_client(reply)
+        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.openai"):
+            out = await web_search("Q", client=client)(_ctx())
+        assert "partial" in out["__web_context"]
+        assert "incomplete (max_output_tokens)" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_anthropic_cut_off_text_is_kept(self, fake_anthropic):
+        reply = _anthropic_reply(SimpleNamespace(type="text", text="Acme was", citations=None))
+        reply.stop_reason = "max_tokens"
+        client, _ = _anthropic_client(reply)
+        out = await web_search("Q", client=client)(_ctx())
+        assert "Acme was" in out["__web_context"]
+
+    @pytest.mark.asyncio
+    async def test_anthropic_pause_turn_warns(self, fake_anthropic, caplog):
+        reply = _anthropic_reply(SimpleNamespace(type="text", text="So far", citations=None))
+        reply.stop_reason = "pause_turn"
+        client, _ = _anthropic_client(reply)
+        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
+            await web_search("Q", client=client)(_ctx())
+        assert "paused a long search turn" in caplog.text
+
+    @pytest.mark.parametrize(
+        ("client", "model", "warns"),
+        [
+            (AnthropicClient(api_key="k"), "gpt-6-luna", True),
+            (OpenAIClient(api_key="k"), "claude-haiku-5-5", True),
+            (GoogleClient(api_key="k"), "claude-haiku-5-5", True),
+            (GoogleClient(api_key="k"), "gemini-3.1-flash-lite", False),
+            (OpenAIClient(api_key="k"), "chat-latest", False),
+        ],
+    )
+    def test_client_model_mismatch_warns(self, client, model, warns, caplog):
+        with caplog.at_level(logging.WARNING, logger="accrue.utils.web_search"):
+            web_search("Q", client=client, model=model)
+        assert ("looks like" in caplog.text) is warns

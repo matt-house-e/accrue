@@ -23,7 +23,7 @@ pipeline = Pipeline([
 result = pipeline.run([{"company": "Snowflake"}])
 ```
 
-Each provider uses its own search: OpenAI's Responses API `web_search` tool, Anthropic's web search server tool, or Google Search. The strict JSON schema still applies on all three (on Google, Gemini 3 and later), so enums are enforced while the model searches.
+Each provider uses its own search: OpenAI's Responses API `web_search` tool, Anthropic's web search server tool, or Google Search. On OpenAI and Anthropic the strict JSON schema still applies, so enums are enforced while the model searches. On Google, grounding falls back to JSON mode: accrue parses and validates the JSON, but the decoder doesn't enforce the schema.
 
 ### Configuration
 
@@ -61,7 +61,7 @@ Options a provider doesn't support are ignored, with a warning in the log.
 | `user_location` | Yes | Yes | No (warns) |
 | `max_searches` | No (warns) | Yes | No (warns) |
 | `provider_kwargs` | Merged into tool config | Merged into tool config | Merged into tool config |
-| Strict JSON schema | Yes | Yes | Gemini 3 and later |
+| Strict JSON schema | Yes | Yes | No (JSON mode) |
 
 ### Citations
 
@@ -107,7 +107,7 @@ Use it when:
 - **The research should be reused.** The search step is cached on its own, so changing the analysis prompt or model doesn't search again.
 - **The query should be explicit.** The query is a template you can read and audit, rather than whatever the model decides to search for.
 
-`__web_context` (double underscore) reaches the next step through `prior_results` and is left out of the final output. `sources` (a list of URLs) appears in the output.
+`__web_context` (double underscore) reaches the next step through `prior_results` and is left out of the final output. `sources` (a list of URLs) appears in the output. As with grounding, when the answer has no inline citations, `sources` lists every page the search returned or consulted.
 
 ### Cost example
 
@@ -166,7 +166,7 @@ Rate limits, timeouts and 5xx errors are retried twice. If the search still fail
 ## Gotchas
 
 - `grounding` and `batch=True` can't be combined on one step; accrue raises an error when the step is built. Put the search in a `web_search()` step and batch the analysis.
-- On Gemini 2.x, grounding falls back to JSON mode: accrue parses and validates the JSON, but the decoder doesn't enforce the schema.
+- On Google, grounding falls back to JSON mode. For a strict schema with Gemini, search in a `web_search()` step and analyse without grounding.
 - The `sources_field` name must not match a declared field. Rename the field, or set `sources_field` to another name or `None`.
 - Grounding settings are part of the cache key, so changing them reruns the step. `sources_field` is not.
 - Google Search grounding isn't available on the Gemini API free tier for Gemini 3 and later.

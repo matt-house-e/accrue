@@ -130,7 +130,9 @@ def web_search(
         api_key: API key for the provider.  Falls back to the provider's
             environment variable (``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``,
             ``GOOGLE_API_KEY``).  Ignored when ``client`` is given.
-        include_sources: If True, return the cited URLs in ``sources``.
+        include_sources: If True, return the source URLs in ``sources``: the
+            cited pages, or, when the answer has no inline citations, every
+            page the search returned (Anthropic) or consulted (OpenAI).
         user_location: Geographic bias for search results.  Dict with optional
             keys ``country`` (ISO 3166-1 two-letter), ``city``, ``region``,
             ``timezone`` (IANA).  OpenAI and Anthropic only; Google warns.
@@ -186,6 +188,18 @@ def web_search(
         provider = _provider_for_model(model) if model else "openai"
         model = model or _DEFAULT_MODELS[provider]
         _require_sdk(provider)
+
+    model_provider = _provider_for_model(model)
+    if provider is not None and (
+        (model_provider != "openai" and model_provider != provider)
+        or (provider == "anthropic" and model_provider != "anthropic")
+    ):
+        logger.warning(
+            "web_search: model %r looks like a %s model, but the client is %s.",
+            model,
+            _PROVIDER_NAMES[model_provider],
+            type(client).__name__,
+        )
 
     if isinstance(client, OpenAIClient) and getattr(client, "_base_url", None):
         raise ConfigurationError(
@@ -259,6 +273,13 @@ def web_search(
                 return {"__web_context": "", "sources": []}
 
         web_text = response.content or ""
+        if not web_text.strip():
+            logger.warning(
+                "web_search returned no text for row %s (raise max_tokens if the model "
+                "used them all on reasoning)",
+                getattr(ctx, "row_index", "?"),
+            )
+            return {"__web_context": "", "sources": []}
         sources = [c.url for c in response.citations] if include_sources else []
 
         # Wrap raw search output in a per-call random boundary tag: a static

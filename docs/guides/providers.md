@@ -250,5 +250,5 @@ LLMStep("sensitive",
 
 - Anthropic and Google require separate installs (`accrue[anthropic]`, `accrue[google]`). Import errors are deferred to instantiation, so you get a clear error message at runtime, not at import time.
 - When using `base_url`, the OpenAI adapter switches from Responses API to Chat Completions. Features that rely on Responses API (native web search) are not available.
-- With grounding, structured outputs stay on for OpenAI, Anthropic and Gemini 3+. Gemini 2.x falls back to JSON mode.
+- With grounding, structured outputs stay on for OpenAI and Anthropic. Google falls back to JSON mode.
 - The `client=` parameter overrides `api_key=` and `base_url=`. If you pass a pre-configured client, those other parameters are ignored.

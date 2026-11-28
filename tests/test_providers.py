@@ -1796,18 +1796,9 @@ class TestGoogleClient:
         assert "tools" in config
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("model", "strict"),
-        [
-            ("gemini-3.1-flash-lite", True),
-            ("gemini-4-carbon", True),
-            ("models/gemini-3.5-flash-lite", True),
-            ("gemini-2.5-flash-lite", False),
-            ("custom-tuned-model", False),
-        ],
-    )
-    async def test_schema_with_search_on_gemini_3_and_later(self, model, strict):
-        """Gemini 3+ takes response_json_schema alongside google_search."""
+    @pytest.mark.parametrize("model", ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite"])
+    async def test_no_schema_with_search(self, model):
+        """With google_search the schema is not sent on any Gemini version yet."""
         self._install_mock_google()
         from accrue.steps.providers.google import GoogleClient
 
@@ -1834,9 +1825,7 @@ class TestGoogleClient:
 
         config = mock_client.aio.models.generate_content.call_args.kwargs["config"]
         assert config["response_mime_type"] == "application/json"
-        assert ("response_json_schema" in config) is strict
-        if strict:
-            assert config["response_json_schema"] == schema
+        assert "response_json_schema" not in config
 
     @pytest.mark.asyncio
     async def test_unsupported_search_options_warn(self, caplog):
@@ -2311,13 +2300,23 @@ class TestAnthropicTruncation:
         return client
 
     @staticmethod
-    async def _complete(client):
+    async def _complete(client, response_format={"type": "json_object"}):  # noqa: B006
         return await client.complete(
             messages=[{"role": "user", "content": "x"}],
             model="claude-sonnet-5-5",
             temperature=None,
             max_tokens=100,
+            response_format=response_format,
         )
+
+    @pytest.mark.asyncio
+    async def test_truncated_free_text_is_kept(self, caplog):
+        """No response_format (a web_search() step): the partial text is returned."""
+        client = self._client("Acme was founded in", "max_tokens")
+        with caplog.at_level(logging.WARNING, logger="accrue.steps.providers.anthropic"):
+            result = await self._complete(client, response_format=None)
+        assert result.content == "Acme was founded in"
+        assert "cut off at max_tokens=100" in caplog.text
 
     @pytest.mark.asyncio
     async def test_truncated_json_raises_non_retryable(self):

@@ -217,6 +217,14 @@ class OpenAIClient:
 
         # Extract content
         content = response.output_text or ""
+        if getattr(response, "status", None) == "incomplete":
+            details = getattr(response, "incomplete_details", None)
+            logger.warning(
+                "OpenAI response for model '%s' is incomplete (%s); raise max_tokens "
+                "if it was cut off.",
+                model,
+                getattr(details, "reason", None) or "no reason given",
+            )
 
         # Extract citations from url_citation annotations, else the URLs the
         # searches consulted
