@@ -15,6 +15,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+# Imported at module scope so whatever it imports (google.api_core, when
+# installed) is already in the snapshot _isolate_google_modules restores.
+import accrue.steps.providers.google as google_mod
 from accrue.steps.providers.base import BatchRequest, LLMAPIError
 from accrue.steps.providers.openai import (
     OpenAIClient,
@@ -107,8 +110,6 @@ class TestGoogleHttpClient:
 
     def test_passes_httpx_async_client_option(self, monkeypatch):
         """Runs without the SDK: checks the option name handed to genai.Client."""
-        import accrue.steps.providers.google as google_mod
-
         fake_genai = MagicMock()
         fake_google = MagicMock()
         fake_google.genai = fake_genai
@@ -132,8 +133,6 @@ class _FakeGenaiAPIError(Exception):
 class TestClassifyGoogleExc:
     @pytest.fixture
     def classify(self, monkeypatch):
-        import accrue.steps.providers.google as google_mod
-
         monkeypatch.setattr(google_mod, "_genai_api_error_class", lambda: _FakeGenaiAPIError)
         monkeypatch.setattr(google_mod, "_gax_exc", None)
         return google_mod._classify_google_exc
@@ -166,8 +165,6 @@ class TestClassifyGoogleExc:
         _real_genai()
         from google.genai import errors
 
-        import accrue.steps.providers.google as google_mod
-
         cls = errors.ServerError if code >= 500 else errors.ClientError
         exc = cls(code, {"error": {"code": code, "message": "x", "status": status}})
         err = google_mod._classify_google_exc(exc, "gemini-2.5-flash")
@@ -193,32 +190,30 @@ class TestClassifyGoogleExc:
         assert err.retryable is False
 
     @pytest.mark.parametrize(
-        ("name", "code", "retryable", "rate_limit"),
+        ("name", "http", "code", "retryable", "rate_limit"),
         [
-            ("ResourceExhausted", 429, True, True),
-            ("InternalServerError", 500, True, False),
-            ("BadGateway", 502, True, False),
-            ("ServiceUnavailable", 503, True, False),
-            ("DeadlineExceeded", 408, True, False),
-            ("InvalidArgument", 400, False, False),
-            ("PermissionDenied", 403, False, False),
-            ("NotFound", 404, False, False),
+            ("ResourceExhausted", 429, 429, True, True),
+            ("TooManyRequests", 429, 429, True, True),
+            ("InternalServerError", 500, 500, True, False),
+            ("BadGateway", 502, 502, True, False),
+            ("ServiceUnavailable", 503, 503, True, False),
+            ("GatewayTimeout", 504, 504, True, False),
+            ("DeadlineExceeded", 504, 408, True, False),
+            ("InvalidArgument", 400, 400, False, False),
+            ("Unauthenticated", 401, 401, False, False),
+            ("PermissionDenied", 403, 403, False, False),
+            ("NotFound", 404, 404, False, False),
         ],
     )
-    def test_api_core_exceptions(self, monkeypatch, name, code, retryable, rate_limit):
-        import accrue.steps.providers.google as google_mod
-
-        names = [
-            "ResourceExhausted",
-            "InternalServerError",
-            "BadGateway",
-            "ServiceUnavailable",
-            "DeadlineExceeded",
-            "InvalidArgument",
-            "PermissionDenied",
-            "NotFound",
-        ]
-        fake_gax = SimpleNamespace(**{n: type(n, (Exception,), {}) for n in names})
+    def test_api_core_exceptions(self, monkeypatch, name, http, code, retryable, rate_limit):
+        """Mirrors google.api_core: subclasses of GoogleAPICallError with ``.code``."""
+        base = type("GoogleAPICallError", (Exception,), {"code": None})
+        fake_gax = SimpleNamespace(
+            GoogleAPICallError=base,
+            **{name: type(name, (base,), {"code": http})},
+        )
+        if name != "DeadlineExceeded":
+            fake_gax.DeadlineExceeded = type("DeadlineExceeded", (base,), {"code": 504})
         monkeypatch.setattr(google_mod, "_gax_exc", fake_gax)
         monkeypatch.setattr(google_mod, "_genai_api_error_class", lambda: None)
         err = google_mod._classify_google_exc(getattr(fake_gax, name)("boom"), "gemini-2.5-flash")
@@ -458,7 +453,10 @@ class TestOpenAITemperatureGate:
         raw = inner.files.create.call_args.kwargs["file"][1].getvalue().decode()
         bodies = [json.loads(line)["body"] for line in raw.strip().splitlines()]
         assert "temperature" not in bodies[0]
+        assert bodies[0]["max_completion_tokens"] == 10
+        assert "max_tokens" not in bodies[0]
         assert bodies[1]["temperature"] == 0.2
+        assert bodies[1]["max_tokens"] == 10
 
 
 # -- OpenAI error paths -------------------------------------------------------

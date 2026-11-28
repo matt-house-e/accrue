@@ -8,10 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- **`GoogleClient(http_client=...)` works.** It passed the client as `http_options={"client": ...}`, which google-genai rejects with a `ValidationError`; it now uses `httpx_async_client`. (#192)
+- **`GoogleClient(http_client=...)` works.** It passed the client as `http_options={"client": ...}`, which google-genai rejects with a `ValidationError`; it now uses `httpx_async_client`. The `google` extra now needs `google-genai>=1.46.0`, the first release with that option. (#192)
 - **Gemini 5xx and 429 errors are retried.** google-genai's `ServerError` and `ClientError` were classified with no status code, so a 500 or 503 was never retried. They now carry their HTTP status; 408, 429 and 5xx are retryable. (#193)
 - **Cached and thinking tokens are counted for OpenAI and Gemini.** OpenAI `cached_tokens` (and `cache_write_tokens`, where the SDK reports it) and Gemini `cached_content_token_count` now fill the cache-token fields instead of `prompt_tokens`, and Gemini `thoughts_token_count` counts as output. (#194)
-- **OpenAI reasoning models no longer get `temperature`.** It is left out for the o-series and GPT-5 onwards (not `-chat` variants), which reject it; `provider_kwargs={"temperature": ...}` still forces it. (#195)
+- **OpenAI reasoning models no longer get `temperature`.** It is left out for the o-series and GPT-5 onwards (not `-chat` variants), which reject it, and their batch requests send `max_completion_tokens`; `provider_kwargs={"temperature": ...}` still forces it. (#195)
 
 ## [1.6.0] - 2026-11-28
 

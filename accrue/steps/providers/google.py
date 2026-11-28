@@ -17,9 +17,9 @@ logger = logging.getLogger(__name__)
 # Avoids false positives on words like "iterate", "accelerator", "rated".
 _RATE_LIMIT_RE = re.compile(r"\b(rate[\s_-]?limit|resource\s+exhausted)\b", re.IGNORECASE)
 
-# Lazily resolved; populated once on first exception classification.
-# google-api-core ships with google-genai so it will normally be present,
-# but we don't declare it as a hard dependency.
+# google-api-core is not a dependency of google-genai (which raises its own
+# ``google.genai.errors``), so this is usually ``None``.  It is used when the
+# package happens to be installed.
 try:
     import google.api_core.exceptions as _gax_exc
 except ImportError:  # pragma: no cover
@@ -199,42 +199,22 @@ def _classify_google_exc(exc: Exception, model: str) -> LLMAPIError:
         if isinstance(code, int):
             return _error_for_status(code, model, exc)
 
-    # Option A — typed classification via google.api_core.exceptions
+    # Option A — typed classification via google.api_core.exceptions.  Every
+    # GoogleAPICallError subclass carries its HTTP status as ``.code``
+    # (ResourceExhausted and TooManyRequests 429, GatewayTimeout 504, ...).
     if _gax_exc is not None:
-        if isinstance(exc, _gax_exc.ResourceExhausted):
-            return LLMAPIError(
-                f"Google rate limit for model '{model}': {exc}",
-                is_rate_limit=True,
-                status_code=429,
-            )
-        for name, code in (
-            ("InternalServerError", 500),
-            ("BadGateway", 502),
-            ("ServiceUnavailable", 503),
-        ):
-            cls = getattr(_gax_exc, name, None)
-            if cls is not None and isinstance(exc, cls):
-                return LLMAPIError(
-                    f"Google server error for model '{model}': {exc}",
-                    status_code=code,
-                )
-        if isinstance(exc, _gax_exc.DeadlineExceeded):
+        deadline = getattr(_gax_exc, "DeadlineExceeded", None)
+        if deadline is not None and isinstance(exc, deadline):
             return LLMAPIError(
                 f"Google deadline exceeded for model '{model}': {exc}",
                 retryable=True,
                 status_code=408,
             )
-        for name, code in (
-            ("InvalidArgument", 400),
-            ("PermissionDenied", 403),
-            ("NotFound", 404),
-        ):
-            cls = getattr(_gax_exc, name, None)
-            if cls is not None and isinstance(exc, cls):
-                return LLMAPIError(
-                    f"Google API error for model '{model}': {exc}",
-                    status_code=code,
-                )
+        call_error = getattr(_gax_exc, "GoogleAPICallError", None)
+        if call_error is not None and isinstance(exc, call_error):
+            code = getattr(exc, "code", None)
+            if isinstance(code, int):
+                return _error_for_status(int(code), model, exc)
 
     # Option B — substring heuristics (fallback for unknown types)
     exc_str = str(exc)

@@ -361,11 +361,13 @@ class OpenAIClient:
         jsonl_lines: list[str] = []
         for req in requests:
             reject_document_blocks(req.messages, "OpenAIClient")
-            body: dict[str, Any] = {
-                "model": req.model,
-                "messages": req.messages,
-                "max_tokens": req.max_tokens,
-            }
+            body: dict[str, Any] = {"model": req.model, "messages": req.messages}
+            # Chat Completions reasoning models reject ``max_tokens`` and take
+            # ``max_completion_tokens`` instead (#195).
+            if _supports_temperature(req.model):
+                body["max_tokens"] = req.max_tokens
+            else:
+                body["max_completion_tokens"] = req.max_tokens
             self._apply_temperature(body, req.model, req.temperature)
             if req.response_format:
                 body["response_format"] = req.response_format
