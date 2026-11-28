@@ -283,7 +283,10 @@ class OpenAIClient:
 
         result = LLMResponse(content=content, usage=usage, citations=citations)
         if tools and not replaces_tools(provider_kwargs):
-            result._searched = _search_ran(response)
+            result._searched = True if citations else _search_ran(response)
+            # A gateway's Responses API may search without reporting the call.
+            if not result._searched and _env_gateway():
+                result._searched = None
         return result
 
     # -- Chat Completions API (base_url providers) ------------------------

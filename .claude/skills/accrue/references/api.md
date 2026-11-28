@@ -229,7 +229,7 @@ GroundingConfig(allowed_domains=None, blocked_domains=None,
                 user_location=None, max_searches=None, provider_kwargs=None)
 ```
 
-`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. Google ignores `allowed_domains` and `user_location`, each with a warning. All three take `blocked_domains`; Anthropic rejects `allowed_domains` and `blocked_domains` together. A long Anthropic search that ends in `pause_turn` is resumed up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed. The model decides whether to search: accrue logs one warning per step when rows were answered without one (OpenAI, Anthropic, Gemini 3 and 4). Gemini usually returns no `sources` with a grounded step even when it searched; use `web_search()` when you need URLs there.
+`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. Google ignores `allowed_domains` and `user_location`, each with a warning. All three take `blocked_domains`; Anthropic rejects `allowed_domains` and `blocked_domains` together. A long Anthropic search that ends in `pause_turn` is resumed up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed. The model decides whether to search: accrue logs one warning per step when rows were answered without one (OpenAI, Anthropic, Gemini 3 and 4). Gemini often returns no `sources` with a grounded step even when it searched; use `web_search()` when you need URLs there.
 
 ## Document (attachments)
 
