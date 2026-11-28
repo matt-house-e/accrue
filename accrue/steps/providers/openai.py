@@ -280,7 +280,11 @@ class OpenAIClient:
                 model=model,
             )
 
-        return LLMResponse(content=content, usage=usage, citations=citations)
+        result = LLMResponse(content=content, usage=usage, citations=citations)
+        # With tools replaced through provider_kwargs we can't say what was sent.
+        if tools and "tools" not in (provider_kwargs or {}):
+            result._searched = _search_ran(response)
+        return result
 
     # -- Chat Completions API (base_url providers) ------------------------
 
@@ -875,6 +879,18 @@ def _extract_search_sources(response: Any) -> list[Citation]:
                 seen_urls.add(url)
                 citations.append(Citation(url=url))
     return citations
+
+
+def _search_ran(response: Any) -> bool | None:
+    """True when the output holds a web search call that didn't fail."""
+    output = getattr(response, "output", None)
+    if not isinstance(output, list):
+        return None
+    return any(
+        getattr(item, "type", None) == "web_search_call"
+        and getattr(item, "status", None) != "failed"
+        for item in output
+    )
 
 
 def _extract_citations(response: Any) -> list[Citation]:

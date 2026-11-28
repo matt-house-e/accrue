@@ -1777,6 +1777,10 @@ class Pipeline:
         cache_hits = 0
         cache_misses = 0
         rows_skipped = 0
+        # Grounded rows whose response said whether a search ran, and those
+        # where it said none did.
+        search_known = 0
+        unsearched_rows: list[int] = []
         step_cache_enabled = cache_manager is not None and getattr(step, "cache", True)
 
         # Track per-row from_cache, skipped status, and wall-clock time (#128)
@@ -1887,7 +1891,7 @@ class Pipeline:
             exc: BaseException | None,
         ) -> None:
             """Process a completed row: record result/error, fire hook, update progress."""
-            nonlocal completed_count, raise_exc
+            nonlocal completed_count, raise_exc, search_known
 
             if exc is not None:
                 row_error = RowError(
@@ -1930,6 +1934,11 @@ class Pipeline:
                 results[idx] = result_or_none.values
                 if result_or_none.usage:
                     usage_list.append(result_or_none.usage)
+                searched = result_or_none.metadata.get("searched")
+                if isinstance(searched, bool):
+                    search_known += 1
+                    if not searched:
+                        unsearched_rows.append(idx)
 
                 # Fire on_row_complete as background task (non-blocking)
                 if hooks.on_row_complete:
@@ -2044,6 +2053,19 @@ class Pipeline:
         row_bar.close()
 
         step_values[step.name] = results
+
+        if unsearched_rows and getattr(step, "_grounding_config", None) is not None:
+            unsearched_rows.sort()
+            shown = ", ".join(map(str, unsearched_rows[:10]))
+            logger.warning(
+                "Step '%s': %d of %d grounded rows show no sign of a web search, so those "
+                "answers may come from the model's own knowledge (row index %s%s).",
+                step.name,
+                len(unsearched_rows),
+                search_known,
+                shown,
+                ", ..." if len(unsearched_rows) > 10 else "",
+            )
 
         # Aggregate usage for this step
         step_usage: StepUsage | None = None
