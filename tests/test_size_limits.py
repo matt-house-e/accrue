@@ -16,6 +16,7 @@ from accrue.steps.attachments import Document
 from accrue.steps.llm import LLMStep
 from accrue.steps.providers.anthropic import AnthropicClient, _convert_messages
 from accrue.steps.providers.base import BatchRequest, BatchResult, LLMResponse
+from accrue.steps.providers.google import GoogleClient
 from accrue.steps.providers.limits import (
     REQUEST_OVERHEAD_BYTES,
     base64_len,
@@ -148,8 +149,9 @@ class TestClientLimit:
     def test_provider_defaults(self):
         assert AnthropicClient.max_request_bytes == 32_000_000
         assert AnthropicClient.max_batch_bytes == 256_000_000
-        assert OpenAIClient.max_request_bytes is None
+        assert OpenAIClient.max_request_bytes == 50_000_000
         assert OpenAIClient.max_batch_bytes == 200_000_000
+        assert GoogleClient.max_request_bytes == 50_000_000
 
     def test_non_int_attributes_ignored(self):
         from unittest.mock import AsyncMock

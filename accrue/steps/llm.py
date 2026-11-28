@@ -22,6 +22,7 @@ from .attachments import normalize_attachments
 from .base import StepContext, StepResult
 from .prompt_builder import PromptParts, build_prompt
 from .providers.base import LLMAPIError, LLMClient, LLMResponse, is_batch_capable
+from .providers.documents import check_documents
 from .providers.limits import client_limit, estimate_request_bytes, oversize_error
 from .providers.openai import OpenAIClient
 from .schema_builder import (
@@ -764,6 +765,7 @@ class LLMStep:
         """
         client = self._resolve_client()
         messages, call_kwargs = self.build_messages(ctx)
+        check_documents(client, messages, self.model, step_name=self.name, row_index=ctx.row_index)
         self._check_request_size(client, messages, call_kwargs)
         temperature = call_kwargs["temperature"]
         max_tokens = call_kwargs["max_tokens"]
