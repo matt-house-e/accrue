@@ -36,7 +36,7 @@ LLMStep("analyze", fields={...}, model="gpt-4.1-mini")
 ### Anthropic
 
 ```bash
-pip install accrue[anthropic]
+pip install "accrue[anthropic]"
 ```
 
 ```python
@@ -66,7 +66,7 @@ LLMStep("analyze", fields={...}, model="claude-sonnet-4-6", client=client)
 ### Google
 
 ```bash
-pip install accrue[google]
+pip install "accrue[google]"
 ```
 
 ```python

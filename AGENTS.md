@@ -14,7 +14,7 @@ or `backlog`, not code.
 | Lint-on-edit | After each Claude Code Edit/Write: ruff check + format check | `.claude/hooks/lint-changed.sh` |
 | `/accrue` | Build an enrichment pipeline interactively | `.claude/skills/accrue/` |
 | `/ship-issue <num>` | Issue to PR: plan, code, test, lint | `.claude/skills/ship-issue/` |
-| `/release <version>` | Bump version, draft CHANGELOG, tag | `.claude/skills/release/` |
+| `/release <version>` | Bump version, draft CHANGELOG, commit, tag, push (publishes to PyPI) | `.claude/skills/release/` |
 | `/sync-docs` | Find drift between `accrue/` and the docs | `.claude/skills/sync-docs/` |
 | `/triage-issues` | Sweep open issues: labels, repro requests, duplicates | `.claude/skills/triage-issues/` |
 

@@ -1,4 +1,4 @@
-"""Google Gemini provider adapter — optional extra: pip install accrue[google]."""
+"""Google Gemini provider adapter — optional extra: pip install 'accrue[google]'."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ except ImportError:  # pragma: no cover
 class GoogleClient:
     """Adapter for Google's Gemini models.
 
-    Requires: pip install accrue[google]
+    Requires: pip install 'accrue[google]'
 
     Supports the ``google_search`` grounding tool.  When grounding is active,
     structured outputs (``response_json_schema``) are disabled because the
@@ -50,7 +50,7 @@ class GoogleClient:
             try:
                 from google import genai
             except ImportError:
-                raise ImportError("google-genai package required: pip install accrue[google]")
+                raise ImportError("google-genai package required: pip install 'accrue[google]'")
             key = self._api_key or os.environ.get("GOOGLE_API_KEY")
             kwargs: dict[str, Any] = {"api_key": key}
             if self._http_client is not None:

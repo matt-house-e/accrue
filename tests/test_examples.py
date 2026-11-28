@@ -21,6 +21,15 @@ from accrue.providers import LLMResponse
 EXAMPLES = sorted((Path(__file__).resolve().parent.parent / "examples").glob("*.py"))
 
 
+# One valid value per FieldSpec type; anything else gets a string.
+_VALUE_BY_TYPE: dict[str, Any] = {
+    "Number": 1,
+    "Boolean": True,
+    "List[String]": ["example"],
+    "JSON": {},
+}
+
+
 class _FakeClient:
     """Realtime-only client: batch steps fall back to realtime with a warning."""
 
@@ -33,10 +42,9 @@ class _FakeClient:
             spec = self._step._field_specs.get(name)
             if spec is not None and spec.enum:
                 out[name] = spec.enum[0]
-            elif spec is not None and spec.type in ("Number", "Integer"):
-                out[name] = 1
             else:
-                out[name] = "example"
+                kind = spec.type if spec is not None else "String"
+                out[name] = _VALUE_BY_TYPE.get(kind, "example")
         return LLMResponse(content=json.dumps(out))
 
 
@@ -44,4 +52,8 @@ class _FakeClient:
 def test_example_runs(path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(LLMStep, "_resolve_client", lambda self: _FakeClient(self))
     monkeypatch.chdir(tmp_path)  # caches and checkpoints land here, not in the repo
-    runpy.run_path(str(path), run_name="__main__")
+    namespace = runpy.run_path(str(path), run_name="__main__")
+    # Rows fail soft, so also check the fake answers were accepted.
+    result = namespace.get("result")
+    if result is not None:
+        assert result.success_rate == 1

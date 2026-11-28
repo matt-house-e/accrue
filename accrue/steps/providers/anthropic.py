@@ -1,4 +1,4 @@
-"""Anthropic provider adapter — optional extra: pip install accrue[anthropic].
+"""Anthropic provider adapter — optional extra: pip install 'accrue[anthropic]'.
 
 Batch API support: Anthropic Message Batches API for 50% cost savings.
 Implements ``submit_batch()``, ``poll_batch()``, and ``cancel_batch()``.
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 class AnthropicClient:
     """Adapter for Anthropic's Claude models.
 
-    Requires: pip install accrue[anthropic]
+    Requires: pip install 'accrue[anthropic]'
 
     Supports the ``web_search_20250305`` server tool for grounded responses.
     When web search tools are active, structured outputs via
@@ -104,7 +104,7 @@ class AnthropicClient:
             try:
                 from anthropic import AsyncAnthropic
             except ImportError:
-                raise ImportError("anthropic package required: pip install accrue[anthropic]")
+                raise ImportError("anthropic package required: pip install 'accrue[anthropic]'")
             key = self._api_key or os.environ.get("ANTHROPIC_API_KEY")
             if not key:
                 raise StepError(
