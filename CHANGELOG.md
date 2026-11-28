@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-11-28
+
+`gpt-6-luna` is the default model ahead of the `gpt-4.1-mini` shutdown, `web_search()` runs on Anthropic, OpenAI or Google, and a round of adapter fixes.
+
 ### Behaviour changes
 - `LLMStep`'s default model is `gpt-6-luna`, because `gpt-4.1-mini` shuts down on 2027-01-14. It's cheaper, but it's a reasoning model, so outputs can differ and steps without `model=` re-run once. Pass `model="gpt-4.1-mini"` to keep the old one until then. (#207)
+- `web_search()` picks its provider from the model name, and its default model is `gpt-6-luna`, not `gpt-4.1-mini`. Pass `model="gpt-4.1-mini"` to keep the old one until 2027-01-14. (#201)
+- Grounding on Anthropic keeps the strict JSON schema, which used to be dropped with a warning. There are no inline citations then, so `sources` come from the search results. (#201)
 
 ### Added
 - `web_search()` runs on Anthropic, OpenAI or Google, picked from the model name, with new `max_searches`, `max_tokens` and `provider_kwargs` parameters. (#201)
@@ -16,8 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenAI web search takes `blocked_domains`, and `web_search()` has a `blocked_domains` parameter. (#213)
 
 ### Changed
-- `web_search()` defaults to `gpt-6-luna`. (#201)
-- Grounding on Anthropic keeps the strict JSON schema. (#201)
 - A cut-off Anthropic answer with no schema is kept with a warning instead of failing the row. (#201)
 - Exact prices live in one place, the `/accrue` skill's price table, and are re-checked monthly. (#207)
 - The `/accrue` skill and the API reference match the 1.6 API. (#191, #202)
