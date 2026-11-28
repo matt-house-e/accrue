@@ -17,7 +17,7 @@ from typing import Any
 from ...core.exceptions import StepError
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
-from .base import BatchRequest, BatchResult, LLMAPIError, LLMResponse, is_json
+from .base import BatchRequest, BatchResult, LLMAPIError, LLMResponse, is_json, replaces_tools
 
 logger = logging.getLogger(__name__)
 
@@ -382,7 +382,12 @@ class AnthropicClient:
             blocks = [block for r in responses for block in r.content]
             citations = _extract_citations(blocks) or _extract_search_results(blocks)
 
-        return LLMResponse(content=content, usage=_sum_usage(responses, model), citations=citations)
+        result = LLMResponse(
+            content=content, usage=_sum_usage(responses, model), citations=citations
+        )
+        if anthropic_tools and not replaces_tools(provider_kwargs):
+            result._searched = bool(citations) or _search_ran(responses)
+        return result
 
     # -- Batch API ---------------------------------------------------------
 
@@ -920,6 +925,25 @@ def _extract_search_results(blocks: list[Any]) -> list[Citation]:
                 seen_urls.add(url)
                 citations.append(Citation(url=url, title=getattr(result, "title", "") or ""))
     return citations
+
+
+def _search_ran(responses: list[Any]) -> bool:
+    """True when any response of the turn shows a search that returned.
+
+    A failed search has an error object, not a list, as its content.  The usage
+    count covers searches made from inside code execution.
+    """
+    for response in responses:
+        for block in response.content:
+            if getattr(block, "type", None) == "web_search_tool_result" and isinstance(
+                getattr(block, "content", None), list
+            ):
+                return True
+        server_tools = getattr(getattr(response, "usage", None), "server_tool_use", None)
+        count = getattr(server_tools, "web_search_requests", None)
+        if isinstance(count, int) and count > 0:
+            return True
+    return False
 
 
 def _extract_citations(blocks: list[Any]) -> list[Citation]:

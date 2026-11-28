@@ -33,6 +33,7 @@ from .base import (
     LLMAPIError,
     LLMResponse,
     is_json,
+    replaces_tools,
 )
 from .documents import PDF, check_documents, document_bytes, pdf_problem
 
@@ -280,7 +281,13 @@ class OpenAIClient:
                 model=model,
             )
 
-        return LLMResponse(content=content, usage=usage, citations=citations)
+        result = LLMResponse(content=content, usage=usage, citations=citations)
+        if tools and not replaces_tools(provider_kwargs):
+            result._searched = True if citations else _search_ran(response)
+            # A gateway's Responses API may search without reporting the call.
+            if not result._searched and _env_gateway():
+                result._searched = None
+        return result
 
     # -- Chat Completions API (base_url providers) ------------------------
 
@@ -875,6 +882,18 @@ def _extract_search_sources(response: Any) -> list[Citation]:
                 seen_urls.add(url)
                 citations.append(Citation(url=url))
     return citations
+
+
+def _search_ran(response: Any) -> bool | None:
+    """True when the output holds a web search call that didn't fail."""
+    output = getattr(response, "output", None)
+    if not isinstance(output, list):
+        return None
+    return any(
+        getattr(item, "type", None) == "web_search_call"
+        and getattr(item, "status", None) != "failed"
+        for item in output
+    )
 
 
 def _extract_citations(response: Any) -> list[Citation]:
