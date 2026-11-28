@@ -109,7 +109,7 @@ def pipeline_check():
         [{"company": "a shop selling shoes online"}, {"company": "a payroll SaaS"}],
         config=EnrichmentConfig(enable_caching=False),
     )
-    print("pipeline values:", res.data.to_dict("records") if hasattr(res, "data") else res)
+    print("pipeline values:", res.data)
     print("pipeline errors:", [str(e)[:200] for e in getattr(res, "errors", [])])
     print("pipeline cost:", getattr(res, "cost", None))
 
@@ -150,6 +150,6 @@ async def batch_check():
     print("batch status after cancel:", b.status)
 
 
-asyncio.run(raw_checks())
+# raw checks done in run 1
 pipeline_check()
 asyncio.run(batch_check())
