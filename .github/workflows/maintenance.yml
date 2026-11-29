@@ -148,7 +148,7 @@ jobs:
             Model price and deprecation sweep for accrue. Read CLAUDE.md first.
 
             The one home for exact per-model prices is the "Models and prices"
-            table in .claude/skills/accrue/references/providers.md. Every row
+            table in .claude/skills/accrue-data-enrichment/references/providers.md. Every row
             has a "Last verified" date. Everywhere else uses rounded estimates
             or links to that table. Accrue's library code holds no prices.
 

@@ -1,6 +1,6 @@
 ---
-name: accrue
-description: "Build data enrichment pipelines with Accrue. Use when the user wants to enrich a CSV or dataset with LLM-generated fields — classification, extraction, tagging, research, scoring, or any structured data generation. Works for any domain: sales, finance, healthcare, legal, HR, e-commerce, research, etc. Trigger on: enrich, classify data, enrich CSV, build pipeline, data enrichment, extract fields, tag records, score rows, research dataset."
+name: accrue-data-enrichment
+description: "Enrich a CSV, spreadsheet, pandas DataFrame or folder of documents with an LLM: classify, extract, tag, score, summarise or research every row and add the answers as new columns. Use for data enrichment, structured extraction, batch LLM jobs over many rows, web research per row, lead or company enrichment, cleaning or categorising a dataset, or building an LLM enrichment pipeline in Python with Accrue. Estimates the cost and tries a few rows before the full run. Works with OpenAI, Anthropic (Claude) and Google Gemini."
 ---
 
 # Accrue pipeline builder
