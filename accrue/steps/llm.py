@@ -20,7 +20,7 @@ from ..schemas.grounding import GroundingConfig
 from ..utils.logger import get_logger
 from .attachments import normalize_attachments
 from .base import StepContext, StepResult
-from .billing import record_billed, sum_usage
+from .billing import collect_billed, current_billed, sum_usage, take_usage
 from .prompt_builder import PROMPT_VERSION, PromptParts, build_prompt
 from .providers.base import LLMAPIError, LLMClient, LLMResponse, is_batch_capable
 from .providers.documents import check_documents
@@ -818,7 +818,10 @@ class LLMStep:
 
         last_api_error: BaseException | None = None
         total_attempts = 0
-        unusable: list[Any] = []  # usage of attempts that gave no answer
+        # Usage of attempts that gave no answer, and of every attempt.  An LLMStep run
+        # by a client or a hook is not this row's, so those calls get their own list.
+        unusable: list[Any] = []
+        billed = current_billed()
 
         async def _emit(
             kind: str,
@@ -830,19 +833,19 @@ class LLMStep:
         ) -> None:
             if on_attempt is None:
                 return
-            await on_attempt(
-                RowAttemptEvent(
-                    step_name=self.name,
-                    row_index=row_index,
-                    attempt=total_attempts,
-                    kind=kind,
-                    status=status,
-                    latency_ms=latency_ms,
-                    backoff_s=backoff_s,
-                    error=error,
-                    body=body,
-                )
+            event = RowAttemptEvent(
+                step_name=self.name,
+                row_index=row_index,
+                attempt=total_attempts,
+                kind=kind,
+                status=status,
+                latency_ms=latency_ms,
+                backoff_s=backoff_s,
+                error=error,
+                body=body,
             )
+            with collect_billed():
+                await on_attempt(event)
 
         for api_attempt in range(api_max_retries + 1):
             # Reset messages for each API retry (parse retries accumulate within)
@@ -861,21 +864,23 @@ class LLMStep:
                     total_attempts += 1
                     call_t0 = time.monotonic()
                     try:
-                        response: LLMResponse = await client.complete(
-                            messages=messages,
-                            model=self.model,
-                            temperature=temperature,
-                            max_tokens=max_tokens,
-                            response_format=self._response_format,
-                            tools=tools,
-                            provider_kwargs=self.provider_kwargs,
-                        )
-                    except Exception as exc:
+                        with collect_billed():
+                            response: LLMResponse = await client.complete(
+                                messages=messages,
+                                model=self.model,
+                                temperature=temperature,
+                                max_tokens=max_tokens,
+                                response_format=self._response_format,
+                                tools=tools,
+                                provider_kwargs=self.provider_kwargs,
+                            )
+                    except BaseException as exc:
                         # An adapter puts the usage on an error raised after the
                         # response arrived.
-                        usage = getattr(exc, "_usage", None)
-                        record_billed(usage)
-                        unusable.append(usage)
+                        usage = take_usage(exc)
+                        if usage:
+                            billed.append(usage)
+                            unusable.append(usage)
                         # Other TypeErrors are not about tools: report them as they are.
                         if (
                             isinstance(exc, TypeError)
@@ -893,7 +898,8 @@ class LLMStep:
                         raise
 
                     usage = getattr(response, "usage", None)
-                    record_billed(usage)
+                    if usage:
+                        billed.append(usage)
                     # A custom client's response may answer any attribute.
                     ran = getattr(response, "_searched", None)
                     searched.append(ran if isinstance(ran, bool) else None)
@@ -902,7 +908,8 @@ class LLMStep:
                     except (json.JSONDecodeError, ValidationError) as exc:
                         latency_ms = (time.monotonic() - call_t0) * 1000.0
                         last_parse_error = exc
-                        unusable.append(usage)
+                        if usage:
+                            unusable.append(usage)
                         content = getattr(response, "content", "")
                         status = (
                             "parse_error"
@@ -948,7 +955,7 @@ class LLMStep:
                         else None,
                     )
                     # Attempts before this one were billed too.
-                    if any(unusable):
+                    if unusable:
                         result.usage = sum_usage([*unusable, result.usage])
                     # Enrich metadata with retry info
                     result.metadata["attempts"] = total_attempts

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from numbers import Number
 from typing import Any
 
 from ..schemas.base import UsageInfo
@@ -27,11 +28,18 @@ def collect_billed() -> Iterator[list[Any]]:
         _collector.reset(token)
 
 
-def record_billed(usage: Any) -> None:
-    """Add one attempt's *usage* to the enclosing :func:`collect_billed`, if any."""
+def current_billed() -> list[Any]:
+    """The enclosing :func:`collect_billed` list, or a throwaway one."""
     billed = _collector.get()
-    if billed is not None and usage:
-        billed.append(usage)
+    return [] if billed is None else billed
+
+
+def take_usage(exc: BaseException) -> Any:
+    """The usage :func:`usage_on_error` put on *exc*, removed so it counts once.
+
+    A custom client may raise one exception for several rows.
+    """
+    return getattr(exc, "__dict__", {}).pop("_usage", None)
 
 
 @contextmanager
@@ -39,11 +47,11 @@ def usage_on_error(usage: Callable[[], UsageInfo | None]) -> Iterator[None]:
     """Attach ``usage()`` to an error raised in the block, as ``_usage``.
 
     For adapters: wraps what happens after a response arrived, since it was billed
-    even if it cannot be used.
+    even if it cannot be used.  A cancelled call counts too: a step may time one out.
     """
     try:
         yield
-    except Exception as exc:
+    except BaseException as exc:
         try:
             exc._usage = usage()  # type: ignore[attr-defined]
         except Exception:
@@ -63,6 +71,6 @@ def sum_usage(usages: Iterable[Any]) -> UsageInfo | None:
             value = getattr(usage, name, None)
             if name == "model":
                 total.model = total.model or (value if isinstance(value, str) else "")
-            elif isinstance(value, int):
+            elif isinstance(value, Number):
                 setattr(total, name, getattr(total, name) + value)
     return total

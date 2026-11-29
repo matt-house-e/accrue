@@ -473,16 +473,113 @@ class TestCustomCode:
         assert result.cost.total_tokens == 8
         assert response.usage == _usage(1)
 
-    def test_step_that_fails_after_calling_an_llm_step(self, tmp_path):
+    @pytest.mark.parametrize("fails", [True, False])
+    def test_function_step_that_calls_an_llm_step(self, fails, tmp_path):
+        """A FunctionStep reports no usage, whether or not the row ends in an error."""
         inner = _scripted(LLMResponse(GOOD, _usage(1)))
 
         async def fn(ctx: StepContext) -> dict[str, Any]:
-            await inner.run(ctx)
-            raise ValueError("later")
+            result = await inner.run(ctx)
+            if fails:
+                raise ValueError("later")
+            return result.values
 
         result = self._cost(FunctionStep("s", fn=fn, fields=["f"]), tmp_path)
+        assert len(result.errors) == fails
+        assert result.cost.total_tokens == 0
+
+    def test_custom_step_that_fails_after_calling_an_llm_step(self, tmp_path):
+        inner = _scripted(LLMResponse(GOOD, _usage(1)))
+
+        class Wrapper:
+            name, fields, depends_on = "s", ["f"], []
+
+            async def run(self, ctx: StepContext) -> StepResult:
+                await inner.run(ctx)
+                raise ValueError("later")
+
+        result = self._cost(Wrapper(), tmp_path)
         assert len(result.errors) == 1
         assert result.cost.total_tokens == 2
+
+    @pytest.mark.parametrize("share", ["sequential", "concurrent"])
+    def test_one_adapter_error_shared_by_rows_counts_once(self, share, tmp_path):
+        """A circuit breaker, or request de-duplication, around a built-in adapter."""
+        api = FakeOpenAI(CUT_OFF)
+        adapter = api.client()
+        tasks: list[Any] = []
+
+        class Shared:
+            async def complete(self, **kwargs: Any) -> LLMResponse:
+                if not tasks:
+                    tasks.append(asyncio.ensure_future(adapter.complete(**kwargs)))
+                return await tasks[0]
+
+        step = LLMStep("s", fields={"f": "p"}, model=api.model, client=Shared())
+        config = _config(tmp_path, max_workers=1 if share == "sequential" else 5)
+        result = Pipeline([step]).run([{"x": i} for i in range(5)], config=config)
+        assert len(result.errors) == 5 and api.calls == 1
+        assert result.cost.total_tokens == 55
+
+    @pytest.mark.parametrize("script", [("nope", GOOD), ("nope", "nope"), (GOOD,)])
+    def test_usage_that_is_not_usage_info(self, script, tmp_path):
+        class Odd:
+            prompt_tokens, completion_tokens, total_tokens = 2.0, 3.0, 5.0
+            cache_read_tokens = cache_write_tokens = 0
+            model = "m"
+
+        step = _scripted(*[LLMResponse(t, Odd()) for t in script], max_retries=1)
+        assert self._cost(step, tmp_path).cost.steps["s"].total_tokens == 5 * len(script)
+
+    def test_llm_step_run_by_a_hook_is_not_the_rows(self, tmp_path):
+        other = _scripted(*[LLMResponse(GOOD, _usage(100))] * 2)
+
+        async def hook(event: Any) -> None:
+            await other.run(StepContext(row={}, fields={}, prior_results={}))
+
+        step = _scripted(*[LLMResponse("nope", _usage(1))] * 2, max_retries=1)
+        result = Pipeline([step]).run(
+            [{"x": 0}], config=_config(tmp_path), hooks=EnrichmentHooks(on_row_attempt=hook)
+        )
+        assert other._client.script == []
+        assert result.cost.total_tokens == 4
+
+    def test_client_that_runs_an_llm_step_is_counted_once(self, tmp_path):
+        inner = _scripted(*[LLMResponse(GOOD, _usage(1))] * 2)
+
+        class Client:
+            async def complete(self, **kwargs: Any) -> LLMResponse:
+                result = await inner.run(StepContext(row={}, fields={}, prior_results={}))
+                return LLMResponse("nope", result.usage)
+
+        step = LLMStep("s", fields={"f": "p"}, client=Client(), max_retries=1)
+        assert self._cost(step, tmp_path).cost.total_tokens == 4
+
+    def test_paused_turn_that_a_step_times_out(self, tmp_path):
+        api = FakeAnthropic("paused")
+        client = api.client()
+        inner = LLMStep("i", fields={"f": "p"}, model=api.model, client=client)
+        real = client._get_client().messages.create
+
+        async def create(**kwargs: Any) -> Any:
+            if api.calls == 2:
+                await asyncio.Event().wait()
+            return await real(**kwargs)
+
+        client._get_client().messages.create = create
+
+        class Wrapper:
+            name, fields, depends_on = "s", ["f"], []
+
+            async def run(self, ctx: StepContext) -> StepResult:
+                task = asyncio.ensure_future(inner.run(ctx))
+                while api.calls < 2:
+                    await asyncio.sleep(0.01)
+                return await asyncio.wait_for(task, 0.2)
+
+        result = self._cost(Wrapper(), tmp_path)
+        assert len(result.errors) == 1
+        assert _tokens(result.cost.steps["s"]) == _billed(2)
 
     def test_custom_step_usage_is_taken_as_it_is(self, tmp_path):
         inner = _scripted(LLMResponse("nope", _usage(1)), LLMResponse(GOOD, _usage(1)))
@@ -553,3 +650,21 @@ def test_batch_fallback_whose_cache_write_fails(tmp_path, monkeypatch):
     assert usage.prompt_tokens == 2111
     assert usage.rows_processed == 0
     assert usage._billed_failed_rows == 2
+
+
+@pytest.mark.parametrize("usage", [_usage(100), None])
+def test_batch_row_with_no_response_whose_fallback_fails(usage, tmp_path):
+    """Only a row that was billed counts in plan()'s rows."""
+
+    class NoResponse(BatchClient):
+        async def poll_batch(self, batch_id: str, **kwargs: Any) -> BatchResult:
+            answers = {"row-1": LLMResponse(GOOD, _usage(10))}
+            return BatchResult(answers, failed_ids=["row-0"], errors={"row-0": "boom"})
+
+    client = NoResponse(LLMResponse("nope", usage))
+    step = LLMStep("s", fields={"f": "p"}, client=client, batch=True, max_retries=0)
+    result = Pipeline([step]).run([{"x": 0}, {"x": 1}], config=_config(tmp_path))
+    assert len(result.errors) == 1
+    step_usage = result.cost.steps["s"]
+    assert step_usage.prompt_tokens == (110 if usage else 10)
+    assert step_usage._billed_failed_rows == (1 if usage else 0)
