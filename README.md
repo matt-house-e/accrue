@@ -46,7 +46,7 @@ On 5,000 supplier listings like these, `plan()` measured 5 rows and estimated ab
   <br><sub>A 5,000-row run in <a href="#watch-it-run"><b>Accrue Watch</b></a>: every step, model, field and dollar, read live from the run log.</sub>
 </p>
 
-Using Claude Code? The [`/accrue` skill](#using-it-with-claude-code) builds this for you from a sentence:
+Using Claude Code or another coding agent? The [`/accrue` skill](#using-it-with-claude-code-and-other-agents) builds this for you from a sentence:
 
 ```
 > /accrue I have 5,000 supplier listings in listings.csv. Pull out category, unit price,
@@ -82,7 +82,7 @@ LLMStep("extract", fields={...}, model="llama3", base_url="http://localhost:1143
 
 That covers OpenRouter (one key for hundreds of models), Ollama, vLLM, Groq, Together, Fireworks and others. The provider batch APIs aren't available through these. For anything else, a custom provider is one async method. [Providers guide](docs/guides/providers.md)
 
-## Using it with Claude Code
+## Using it with Claude Code and other agents
 
 Accrue has a `/accrue` skill for [Claude Code](https://claude.ai/claude-code). Describe the job and it designs the fields, tries them on a few rows, estimates the cost and writes the script for you to review and run. Install it in the project you're working in:
 
