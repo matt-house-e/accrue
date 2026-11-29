@@ -2,7 +2,7 @@
 
 Every snippet assumes `import pandas as pd` and `from accrue import ...` for the names it uses. Check signatures with `help()` if in doubt.
 
-Contents: [Single step](#single-step-enrichment) · [Enrich once, join back](#enrich-once-join-back) · [Gate](#gate-pattern-cost-optimisation) · [Fan-out](#fan-out-parallel-independent-steps) · [Chain](#chain-pattern-internal-fields) · [Search then analyse](#search-then-analyse-web_search) · [Conditional](#conditional-enrichment-run_if--skip_if) · [FunctionStep](#functionstep-for-prepost-processing) · [Documents](#documents-pdfs) · [Checkable answers](#checkable-answers-evidence-and-a-review-queue) · [Failure handling](#failure-handling) · [Batch](#batch-mode) · [Watching a run](#watching-a-run) · [Iterating on prompts](#iterating-on-prompts) · [Repeated runs](#repeated-runs-for-reliability) · [Incremental](#incremental-enrichment) · [Settings by scale](#configuration-by-scale)
+Contents: [Single step](#single-step-enrichment) · [Enrich once, join back](#enrich-once-join-back) · [Gate](#gate-pattern-cost-optimisation) · [Fan-out](#fan-out-parallel-independent-steps) · [Chain](#chain-pattern-internal-fields) · [Search then analyse](#search-then-analyse-web_search) · [Conditional](#conditional-enrichment-run_if--skip_if) · [FunctionStep](#functionstep-for-prepost-processing) · [Documents](#documents-pdfs) · [Checkable answers](#checkable-answers-evidence-and-a-review-queue) · [Failure handling](#failure-handling) · [Batch](#batch-mode) · [Watching a run](#watching-a-run) · [Iterating on prompts](#iterating-on-prompts) · [Checked rows](#measure-against-checked-rows) · [Repeated runs](#repeated-runs-for-reliability) · [Incremental](#incremental-enrichment) · [Settings by scale](#configuration-by-scale)
 
 ## Single-Step Enrichment
 
@@ -313,6 +313,32 @@ print(accrue.compare(before, after, label_a="v1", label_b="v2").summary())
 ```
 
 `result.report()` lists suspicious patterns in a single run (enum collapse, refusal phrases, retry storms, cache thrash, length anomalies).
+
+## Measure against checked rows
+
+When results will be acted on without review, or the prompts will keep changing, keep a file of rows a person has checked: the key column plus the right answer for each field, with the cell left empty where the right answer is "not there". 20 to 50 rows is enough to start. Choose them to cover the hard cases as well as the easy ones, and add any row that later turns out wrong.
+
+```python
+checked = pd.read_csv("checked.csv")                  # contract_id, notice_days, governing_law, ...
+sample = data[data["contract_id"].isin(checked["contract_id"])]
+result = pipeline.run(sample, config=config)          # cached, so the full run doesn't pay for these again
+got = result.data.merge(checked, on="contract_id", suffixes=("", "_right"))
+
+def same(a, b):
+    if pd.isna(a) or pd.isna(b):
+        return bool(pd.isna(a) and pd.isna(b))        # both empty counts as right
+    try:
+        return abs(float(a) - float(b)) < 1e-9
+    except (TypeError, ValueError):
+        return str(a).strip().lower() == str(b).strip().lower()
+
+for field in [c for c in checked.columns if c != "contract_id"]:
+    right = [same(a, b) for a, b in zip(got[field], got[f"{field}_right"])]
+    print(f"{field}: {sum(right)}/{len(right)} right")
+    print(got.loc[[not r for r in right], ["contract_id", field, f"{field}_right"]])
+```
+
+Report the score for each field, not one overall figure: one weak field hides behind four strong ones. Score again after any change to a prompt or a model, and before switching to a cheaper model. Exact matching suits numbers, dates, enums and yes/no fields. Free text has to be read, so leave those columns out of the file.
 
 ## Repeated runs for reliability
 

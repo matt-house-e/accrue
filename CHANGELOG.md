@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LLMStep(outside_knowledge=False)` for extraction: the step is told to answer only from the row, prior results, attached documents and search results. It greatly reduces filling from memory but isn't a guarantee, so check extraction that matters. (#228)
 - A guide, "The prompt accrue sends", with the generated prompt in full, how to print yours without calling a model, and a template for replacing it with `system_prompt=`. (#228)
 - A grounded step logs one warning when rows were answered without a web search (OpenAI, Anthropic, Gemini 3 and 4). The web search guide now explains that Gemini searches but leaves sources out of JSON answers. (#231)
+- A plugin manifest (`.claude-plugin/plugin.json`) and icon, so the `/accrue` skill can be listed in the Claude plugin directory. Existing install commands are unchanged. (#249)
+- The `/accrue` skill keeps hand-checked rows as a file and scores each field against them when accuracy matters, so a prompt or model change can be measured. (#251)
 
 ## [1.8.0] - 2026-11-28
 
