@@ -25,6 +25,7 @@ from ..core.hooks import (
 )
 from ..schemas.base import CostSummary, StepUsage, UsageInfo
 from ..steps.base import Step, StepContext, StepResult
+from ..steps.billing import collect_billed, sum_usage
 from ..utils.logger import get_logger
 from .plan import PipelinePlan
 
@@ -1772,7 +1773,9 @@ class Pipeline:
         else:
             results = [{} for _ in range(num_rows)]
         errors: list[RowError] = []
-        usage_list: list[UsageInfo] = []
+        # Per row, every billed attempt it took, whether or not it ended in an answer.
+        usage_by_row: dict[int, UsageInfo] = {}
+        failed_rows: set[int] = set()
 
         cache_hits = 0
         cache_misses = 0
@@ -1788,6 +1791,7 @@ class Pipeline:
         row_from_cache: list[bool] = [False] * num_rows
         row_was_skipped: list[bool] = [False] * num_rows
         row_elapsed_ms: list[float | None] = [None] * num_rows
+        row_usage: list[Any] = [None] * num_rows
 
         row_bar = tqdm(
             total=len(target_rows),
@@ -1846,7 +1850,13 @@ class Pipeline:
                         on_attempt=attempt_emitter,
                     )
 
-                    result = await step.run(ctx)
+                    with collect_billed() as billed:
+                        try:
+                            result = await step.run(ctx)
+                        except BaseException:
+                            row_usage[idx] = sum_usage(billed)
+                            raise
+                    row_usage[idx] = getattr(result, "usage", None)
 
                     if step_cache_enabled:
                         cache_manager.set(cache_key, step.name, result.values)
@@ -1901,6 +1911,9 @@ class Pipeline:
                     error=exc,
                 )
                 errors.append(row_error)
+                failed_rows.add(idx)
+                if row_usage[idx]:
+                    usage_by_row[idx] = row_usage[idx]
                 results[idx] = {f: None for f in step.fields}
                 logger.warning(
                     "Row %d failed in step '%s': %s",
@@ -1922,6 +1935,7 @@ class Pipeline:
                                     error=exc,
                                     from_cache=False,
                                     skipped=row_was_skipped[idx],
+                                    usage=row_usage[idx],
                                     elapsed_ms=row_elapsed_ms[idx],
                                 ),
                             )
@@ -1934,7 +1948,7 @@ class Pipeline:
                 assert result_or_none is not None
                 results[idx] = result_or_none.values
                 if result_or_none.usage:
-                    usage_list.append(result_or_none.usage)
+                    usage_by_row[idx] = result_or_none.usage
                 # Only grounded steps: a custom step's result may have no metadata.
                 metadata = getattr(result_or_none, "metadata", None) if grounded else None
                 searched = (metadata or {}).get("searched")
@@ -2072,13 +2086,15 @@ class Pipeline:
 
         # Aggregate usage for this step
         step_usage: StepUsage | None = None
+        usage_list = list(usage_by_row.values())
         if usage_list or cache_hits > 0 or cache_misses > 0 or rows_skipped > 0:
+            billed_failed_rows = len(failed_rows & usage_by_row.keys())
             # rows_processed: when caching is active, count via cache stats
             # (FunctionSteps don't emit usage, so len(usage_list) would be 0)
             if step_cache_enabled:
                 rows_processed = cache_hits + cache_misses
             else:
-                rows_processed = len(usage_list)
+                rows_processed = len(usage_list) - billed_failed_rows
 
             step_usage = StepUsage(
                 prompt_tokens=sum(u.prompt_tokens for u in usage_list),
@@ -2092,6 +2108,7 @@ class Pipeline:
                 cache_hits=cache_hits,
                 cache_misses=cache_misses,
             )
+            step_usage._billed_failed_rows = billed_failed_rows
 
         elapsed = _time.monotonic() - step_start
         return errors, step_usage, elapsed
@@ -2455,8 +2472,8 @@ class Pipeline:
         # ── Phase 5: Parse results and cache ───────────────────────────
         retry_indices: list[int] = []
         succeeded = 0
-        # usage_list holds one entry per billed attempt, and a row that is re-sent in
-        # realtime has two, so answered rows are counted apart from it.
+        # usage_list has an entry for a row's batch attempt and another for its realtime
+        # fallback, so answered rows are counted apart from it.
         rows_with_usage = 0
         billed_failed_rows = 0
 
@@ -2516,8 +2533,10 @@ class Pipeline:
                 on_attempt=attempt_emitter,
             )
 
+            step_result = None
             try:
-                step_result = await step.run(ctx)
+                with collect_billed() as realtime_billed:
+                    step_result = await step.run(ctx)
                 results[idx] = step_result.values
                 if step_result.usage:
                     usage_list.append(step_result.usage)
@@ -2534,8 +2553,14 @@ class Pipeline:
                     error=exc,
                 )
                 errors.append(row_error)
-                # Still holds a response whose batch attempt was billed.
-                if getattr(all_responses.get(f"row-{idx}"), "usage", None):
+                if step_result is None:
+                    billed = sum_usage(realtime_billed)
+                    if billed:
+                        usage_list.append(billed)
+                else:
+                    billed = step_result.usage  # in usage_list already
+                # A response here means the batch attempt was billed.
+                if billed or getattr(all_responses.get(f"row-{idx}"), "usage", None):
                     billed_failed_rows += 1
                 results[idx] = {f: None for f in step.fields}
                 row_bar.update(1)

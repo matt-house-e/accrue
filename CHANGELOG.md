@@ -17,8 +17,10 @@ PDF attachments work on OpenAI and Gemini as well as Anthropic, and the prompt i
 - OpenAI and Gemini requests over 50 MB, counted base64-encoded, fail their row before sending. Set the client's `max_request_bytes` to change it. (#179)
 - A Gemini JSON response cut off at `max_tokens` fails the row with an error saying so, instead of being retried. (#179)
 - The generated prompt no longer tells the model to "always attempt to determine a value" from its general knowledge. It now says to work from what is given first, use only what it reliably knows beyond that, not to infer from what is typical, and that a missing value is better than a guess. Expect more empty cells where the data has no answer. Cached rows are not reused; see the first line. (#228)
+- Reported costs can rise, and `plan()` estimates can change: `result.cost`, the run log and `RowCompleteEvent.usage` now include realtime attempts that were billed but not used. (#248)
 
 ### Fixed
+- `result.cost` counts every realtime attempt the provider reports usage for: answers that were cut off or failed to parse, resumed search turns that failed, and rows that end in an error. (#248)
 - `result.cost` includes batch answers that were billed but unusable and re-sent in realtime. (#242)
 - A batch row's realtime fallback no longer fails with a `TypeError` over `provider_kwargs`: OpenAI effort, verbosity, output format and token limits work in either spelling on both routes, and Anthropic body fields the SDK doesn't name reach the API. (#243)
 - Switching `structured_outputs` re-runs a step that uses the generated prompt. The cache used to return the old answer. (#236)
@@ -29,6 +31,8 @@ PDF attachments work on OpenAI and Gemini as well as Anthropic, and the prompt i
 - `LLMStep(outside_knowledge=False)` for extraction: the step is told to answer only from the row, prior results, attached documents and search results. It greatly reduces filling from memory but isn't a guarantee, so check extraction that matters. (#228)
 - A guide, "The prompt accrue sends", with the generated prompt in full, how to print yours without calling a model, and a template for replacing it with `system_prompt=`. (#228)
 - A grounded step logs one warning when rows were answered without a web search (OpenAI, Anthropic, Gemini 3 and 4). The web search guide now explains that Gemini searches but leaves sources out of JSON answers. (#231)
+- A plugin manifest (`.claude-plugin/plugin.json`) and icon, so the `/accrue` skill can be listed in the Claude plugin directory. Existing install commands are unchanged. (#249)
+- The `/accrue` skill keeps hand-checked rows as a file and scores each field against them when accuracy matters, so a prompt or model change can be measured. (#251)
 
 ## [1.8.0] - 2026-11-28
 

@@ -143,7 +143,7 @@ Then show the user two things: the sample answers beside their inputs, and the e
 - If every sample row fails on a step (a missing key does this), there is nothing to scale from: `plan.unestimated_steps` lists it and the total leaves it out. Fix the failure and plan again.
 - A second `plan()` over rows that are already cached reports zero. Pass `EnrichmentConfig(enable_caching=False)` to measure again.
 
-If the answers are wrong, fix the field prompts and try again before scaling: a mistake costs pennies here and the whole budget later. When accuracy matters (legal, financial, anything that will be acted on without review), ask the user to check 20 to 50 rows by hand before the full run, and report how many were right.
+If the answers are wrong, fix the field prompts and try again before scaling: a mistake costs pennies here and the whole budget later. When accuracy matters (legal, financial, anything that will be acted on without review), ask the user to check 20 to 50 rows by hand before the full run. Save those rows with the right answers as a file, score each field against them, and report the numbers ([patterns.md](references/patterns.md#measure-against-checked-rows)). Keep the file: it is how the next prompt or model change gets measured. A small one-off job doesn't need this; reading the sample is enough.
 
 ## 6. Run the rest
 
@@ -182,12 +182,12 @@ Then tell the user where the file is, how many rows were filled, failed or skipp
 
 ## Changing a pipeline that already exists
 
-Editing a step's fields, prompts, model or `provider_kwargs` changes its cache key, so that step is paid for again on every row. To add fields, add a new step and the old ones stay cached. After a prompt change, `accrue.compare(before, after).summary()` shows which rows and fields moved, which is how to tell an improvement from a reshuffle.
+Editing a step's fields, prompts, model or `provider_kwargs` changes its cache key, so that step is paid for again on every row. To add fields, add a new step and the old ones stay cached. After a prompt change, `accrue.compare(before, after).summary()` shows which rows and fields moved, but not whether they got better. If there is a file of checked rows, score against it before and after: that is how to tell an improvement from a reshuffle.
 
 ## Reference files
 
 - [api.md](references/api.md): signatures and result objects. Read when writing anything beyond the skeleton above.
-- [patterns.md](references/patterns.md): code for multi-step pipelines, gates, documents, web search, batch, enrich-once-join-back, repeated runs.
+- [patterns.md](references/patterns.md): code for multi-step pipelines, gates, documents, web search, batch, enrich-once-join-back, repeated runs, scoring against checked rows.
 - [providers.md](references/providers.md): models, prices, effort settings, web search behaviour, data handling, the cost formula.
 - [prompts.md](references/prompts.md): what accrue already puts in the prompt, and how to write `system_prompt_header` and field prompts. Read when the sample answers are off.
 - [troubleshooting.md](references/troubleshooting.md): install, proxy and certificate problems, truncated responses, cache and checkpoint errors.

@@ -154,6 +154,8 @@ Handles JSON parse errors and Pydantic validation failures. The error message is
 
 The two layers are nested: each API attempt gets up to `max_retries + 1` parse attempts.
 
+Every attempt the provider reports usage for is in `result.cost`, whether its answer was used, retried or cut off, and whether or not the row ended in an error. An attempt with no reported usage, such as a timeout or an HTTP error, can't be counted.
+
 ## Importing exceptions
 
 ```python

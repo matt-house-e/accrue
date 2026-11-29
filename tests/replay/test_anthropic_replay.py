@@ -230,7 +230,6 @@ class TestOutput:
         (error,) = run.errors
         assert "truncated at max_tokens=8" in str(error.error)
 
-    @pytest.mark.xfail(strict=True, raises=AssertionError, reason="#239: usage is dropped")
     @pytest.mark.skipif(MODE == "record", reason="replays the cassette of test_truncated")
     def test_truncated_usage(self, cassette):
         """The truncated answer was billed, so the cost report has to count it."""
