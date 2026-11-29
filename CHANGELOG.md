@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.9.0] - 2026-11-28
+## [1.9.0] - 2026-11-29
 
-PDF attachments work on OpenAI and Gemini as well as Anthropic, and the prompt is easier to control: `outside_knowledge=False` keeps a step to what it is given, the default wording no longer pushes the model to fill gaps, and a new guide shows the prompt in full.
+PDF attachments work on OpenAI and Gemini as well as Anthropic, and the prompt is easier to control: `outside_knowledge=False` tells a step to answer only from what it is given, the default wording no longer pushes the model to fill gaps, and a new guide shows the prompt in full. Steps using the generated prompt re-run once after upgrading.
 
 ### Behaviour changes
 - `LLMStep`s using the generated prompt (no custom `system_prompt`) re-run once after upgrading, at cost, so the cache doesn't mix answers to the old and new prompts. Other steps re-run only if an upstream answer changed. Finish any checkpointed run first: checkpoints are not covered. (#236)
