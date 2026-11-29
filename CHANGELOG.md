@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A grounded step logs one warning when rows were answered without a web search (OpenAI, Anthropic, Gemini 3 and 4). The web search guide now explains that Gemini searches but leaves sources out of JSON answers. (#231)
 - A plugin manifest (`.claude-plugin/plugin.json`) and icon, so the `/accrue` skill can be listed in the Claude plugin directory. Existing install commands are unchanged. (#249)
 - The `/accrue` skill keeps hand-checked rows as a file and scores each field against them when accuracy matters, so a prompt or model change can be measured. (#251)
+- The skill is renamed from `accrue` to `accrue-data-enrichment`, with a description that says what it does, so skill search can find it. Install it with `--skill accrue-data-enrichment`; the plugin is still called `accrue`.
 
 ## [1.8.0] - 2026-11-28
 

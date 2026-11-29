@@ -92,6 +92,6 @@ result = pipeline.run(data)  # caching is on by default
 
 ## Next steps
 
-- [The accrue skill](claude-code-skill.md): let `/accrue` build your pipeline for you
+- [The accrue skill](claude-code-skill.md): let `/accrue-data-enrichment` build your pipeline for you
 - [Core Concepts](core-concepts.md) -- understand the execution model
 - [Guides](../guides/field-specifications.md) -- field specs, providers, conditional steps, batch API

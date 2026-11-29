@@ -138,7 +138,7 @@ A rounded estimate for 1,000 companies, assuming one search and about 10,000 tok
 | One step: `claude-sonnet-5-5`, `grounding=True` | $10 searches + ~$20 result tokens | ~$3 | ~$33 |
 | Two steps: `web_search()` on `claude-haiku-5-5`, analysis on `claude-sonnet-5-5` with `batch=True` | $10 searches + ~$1 result tokens | ~$4.50 | ~$15.50 |
 
-In the two-step version, changing the analysis prompt reruns only the analysis step (about $4.50). These are rounded estimates: for exact prices see the [model and price table](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md) and the providers' pricing pages.
+In the two-step version, changing the analysis prompt reruns only the analysis step (about $4.50). These are rounded estimates: for exact prices see the [model and price table](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/references/providers.md) and the providers' pricing pages.
 
 ### Choosing the provider
 

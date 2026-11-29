@@ -7,7 +7,7 @@
       "name": "accrue",
       "source": "./",
       "description": "Build and run accrue enrichment pipelines from a description of the job.",
-      "skills": ["./.claude/skills/accrue"]
+      "skills": ["./.claude/skills/accrue-data-enrichment"]
     }
   ]
 }
