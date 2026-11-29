@@ -1,13 +1,14 @@
 {
   "name": "accrue",
-  "owner": { "name": "matt-house-e" },
+  "owner": {
+    "name": "matt-house-e"
+  },
   "description": "The accrue skill: design, cost and run LLM enrichment pipelines with the accrue Python library.",
   "plugins": [
     {
       "name": "accrue",
-      "source": "./",
-      "description": "Build and run accrue enrichment pipelines from a description of the job.",
-      "skills": ["./.claude/skills/accrue-data-enrichment"]
+      "source": "./plugins/accrue",
+      "description": "Build and run accrue enrichment pipelines from a description of the job."
     }
   ]
 }

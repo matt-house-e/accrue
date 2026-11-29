@@ -39,7 +39,7 @@ result = pipeline.run(listings_df, confirm=True)  # DataFrame in, DataFrame out
 print(result.data.head())
 ```
 
-On 5,000 supplier listings like these, `plan()` measured 5 rows and estimated about 3.1M input and 310K output tokens. On the default model, `gpt-6-luna`, that's about 50 cents, or about 25 cents with `batch=True`. It's an estimate, not a quote ([prices](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/references/providers.md)).
+On 5,000 supplier listings like these, `plan()` measured 5 rows and estimated about 3.1M input and 310K output tokens. On the default model, `gpt-6-luna`, that's about 50 cents, or about 25 cents with `batch=True`. It's an estimate, not a quote ([prices](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/providers.md)).
 
 <p align="center">
   <a href="#watch-it-run"><img src="https://raw.githubusercontent.com/matt-house-e/accrue/main/docs/assets/watch-overview.png" alt="Accrue Watch, Overview tab: a live 5,000-row enrichment run with its pipeline steps, models, produced fields, and cost" width="100%"></a>
@@ -249,7 +249,7 @@ Add `--pipeline module:attr` to retry failed rows from the dashboard with one cl
 
 ## How big a job?
 
-Accrue is built for **100 to 50,000 rows**: too many to do by hand or one call at a time, too few to need big-data infrastructure. Cost depends mostly on the model and how much text each row carries, so run `pipeline.plan()` on your own data for a real estimate, and price it from the [model and price table](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/references/providers.md). `batch=True` halves the API cost, and cached steps re-run in seconds.
+Accrue is built for **100 to 50,000 rows**: too many to do by hand or one call at a time, too few to need big-data infrastructure. Cost depends mostly on the model and how much text each row carries, so run `pipeline.plan()` on your own data for a real estimate, and price it from the [model and price table](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/providers.md). `batch=True` halves the API cost, and cached steps re-run in seconds.
 
 ## Documentation
 

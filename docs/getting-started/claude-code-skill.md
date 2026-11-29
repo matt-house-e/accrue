@@ -23,7 +23,7 @@ npx skills add matt-house-e/accrue --skill accrue-data-enrichment
 
 It asks which agent to install for and copies the skill into that agent's skills folder (`.claude/skills/accrue-data-enrichment/` for Claude Code).
 
-**By hand.** Copy the [`.claude/skills/accrue-data-enrichment/`](https://github.com/matt-house-e/accrue/tree/main/.claude/skills/accrue-data-enrichment) folder from the repo into your project's `.claude/skills/`, or into `~/.claude/skills/` to have it in every project.
+**By hand.** Copy the [`plugins/accrue/skills/accrue-data-enrichment/`](https://github.com/matt-house-e/accrue/tree/main/plugins/accrue/skills/accrue-data-enrichment) folder from the repo into your project's `.claude/skills/`, or into `~/.claude/skills/` to have it in every project.
 
 The skill tracks the `main` branch, so it can describe a feature a few days before that feature reaches PyPI. It checks the installed package first and trusts that over its own notes. If the two disagree, upgrade with `pip install -U accrue`.
 
@@ -47,7 +47,7 @@ The skill works through these steps, skipping any your request already settles.
 1. **Looks at the data.** It reads the columns and a few rows, and tells you about anything that changes the job: empty rows, duplicates, or many rows sharing the same thing to look up. Where rows repeat, it enriches each distinct input once and joins the answers back, so you don't pay for the same call twice. It sends the model only the columns it needs.
 2. **Designs the fields.** It proposes the output columns as a table: what each means, the allowed values, and what happens when the answer isn't in the data. This is the step worth your attention. Change anything that doesn't match how you would decide a case yourself.
 3. **Shapes the pipeline.** Usually one step. It adds steps when a cheap check can rule rows out before an expensive one, when later fields depend on earlier ones, or when only some fields need web search.
-4. **Picks a model and settings.** It starts with the cheapest model that suits the job and says why. Prices come from the skill's [model and price table](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/references/providers.md), which is re-checked monthly.
+4. **Picks a model and settings.** It starts with the cheapest model that suits the job and says why. Prices come from the skill's [model and price table](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/providers.md), which is re-checked monthly.
 5. **Tries a few rows.** It runs [`plan()`](../guides/plan-mode.md) on a handful of rows, which makes real, paid calls for those rows only. Then it shows you the answers next to their inputs and an estimated cost for the full run. It tells you before spending anything.
 6. **Runs the rest**, once you have seen the sample and the cost. It runs the script for you, or hands you the command if you would rather run it yourself.
 7. **Checks the results.** It counts failed rows and retries them, reads the [run report](../guides/report.md) for signs a prompt is off, and tells you which rows deserve a second look.
@@ -69,9 +69,9 @@ Tell the skill if someone will review or sign off the results. It will then ask 
 
 The skill is a set of Markdown files in the repo. Read them if you want to know what the agent has been told:
 
-- [SKILL.md](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/SKILL.md): the workflow
-- [API reference](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/references/api.md): signatures and result objects
-- [Pipeline patterns](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/references/patterns.md): gates, documents, web search, batch, enrich once and join back, checkable answers
-- [Providers](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/references/providers.md): models, prices, web search, data handling, the cost formula
-- [Prompts](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/references/prompts.md): how to write field prompts
-- [Troubleshooting](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue-data-enrichment/references/troubleshooting.md): install, proxy and run errors
+- [SKILL.md](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/SKILL.md): the workflow
+- [API reference](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/api.md): signatures and result objects
+- [Pipeline patterns](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/patterns.md): gates, documents, web search, batch, enrich once and join back, checkable answers
+- [Providers](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/providers.md): models, prices, web search, data handling, the cost formula
+- [Prompts](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/prompts.md): how to write field prompts
+- [Troubleshooting](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/troubleshooting.md): install, proxy and run errors

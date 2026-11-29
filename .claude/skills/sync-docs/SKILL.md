@@ -27,7 +27,7 @@ Audit the accrue repo for drift between `accrue/` (the source) and `docs/` + `RE
 
 6. **`docs/guides/` cross-refs.** Run `mkdocs build --strict` (`pip install -e ".[docs]"`): it reports broken links and anchors. Flag each one.
 
-7. **The `/accrue-data-enrichment` skill.** `.claude/skills/accrue-data-enrichment/SKILL.md` and `references/*.md` teach agents the API. Check every signature, default and code snippet in them against the snapshot and the code: model IDs, `EnrichmentConfig` defaults, `FunctionStep`'s `fn(ctx)`, `web_search()`, `provider_kwargs` advice. Flag anything an agent following the skill would get wrong.
+7. **The `/accrue-data-enrichment` skill.** `plugins/accrue/skills/accrue-data-enrichment/SKILL.md` and `references/*.md` teach agents the API. Check every signature, default and code snippet in them against the snapshot and the code: model IDs, `EnrichmentConfig` defaults, `FunctionStep`'s `fn(ctx)`, `web_search()`, `provider_kwargs` advice. Flag anything an agent following the skill would get wrong.
 
 ## How to report
 

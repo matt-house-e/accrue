@@ -3,9 +3,11 @@
   "displayName": "Accrue",
   "version": "1.9.0",
   "description": "Build and run accrue enrichment pipelines from a description of the job: design the fields, estimate the cost, try a few rows, then run the rest.",
-  "author": { "name": "matt-house-e", "url": "https://github.com/matt-house-e" },
+  "author": {
+    "name": "matt-house-e",
+    "url": "https://github.com/matt-house-e"
+  },
   "homepage": "https://github.com/matt-house-e/accrue",
   "repository": "https://github.com/matt-house-e/accrue",
-  "license": "MIT",
-  "skills": ["./.claude/skills/accrue-data-enrichment"]
+  "license": "MIT"
 }

@@ -1,6 +1,6 @@
 """The skill's price table: the one home for exact per-model prices.
 
-``.claude/skills/accrue-data-enrichment/references/providers.md`` carries a "Last verified"
+``plugins/accrue/skills/accrue-data-enrichment/references/providers.md`` carries a "Last verified"
 date on every row.  The monthly maintenance sweep re-checks the providers'
 pricing and deprecation pages and refreshes those dates; if it stops doing
 so, the scheduled-only test below fails so stale prices don't go unnoticed.
@@ -19,7 +19,8 @@ import pytest
 
 TABLE = (
     Path(__file__).resolve().parent.parent
-    / ".claude"
+    / "plugins"
+    / "accrue"
     / "skills"
     / "accrue-data-enrichment"
     / "references"
