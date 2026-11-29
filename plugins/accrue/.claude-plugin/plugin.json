@@ -1,8 +1,8 @@
 {
   "name": "accrue",
-  "displayName": "Accrue",
+  "displayName": "Accrue Data Enrichment",
   "version": "1.9.1",
-  "description": "Build and run accrue enrichment pipelines from a description of the job: design the fields, estimate the cost, try a few rows, then run the rest.",
+  "description": "LLM data enrichment for CSVs, spreadsheets and documents, on your own API keys. Classify, extract, score or research every row. The skill designs the fields and estimates the cost on a few real rows; accrue handles the plumbing: caching, retries, resume and half-price batch runs.",
   "author": {
     "name": "matt-house-e",
     "url": "https://github.com/matt-house-e"
