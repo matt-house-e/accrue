@@ -8,7 +8,7 @@
     {
       "name": "accrue",
       "source": "./plugins/accrue",
-      "description": "Build and run accrue enrichment pipelines from a description of the job."
+      "description": "LLM data enrichment for CSVs, spreadsheets and documents, on your own API keys. Classify, extract, score or research every row: the skill designs the fields, estimates the cost on a few real rows, then runs the rest."
     }
   ]
 }
