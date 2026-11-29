@@ -2,7 +2,7 @@
   "name": "accrue",
   "displayName": "Accrue Data Enrichment",
   "version": "1.9.1",
-  "description": "LLM data enrichment for CSVs, spreadsheets and documents, on your own API keys. Classify, extract, score or research every row. The skill designs the fields and estimates the cost on a few real rows; accrue handles the plumbing: caching, retries, resume and half-price batch runs.",
+  "description": "LLM data enrichment for datasets and documents, on your own API keys. Classify, extract, score or research every row. Describe the columns you want: the skill builds the pipeline, tries it on a few real rows and estimates the cost before the full run. Accrue handles the plumbing: caching, retries, resume and half-price batch runs.",
   "author": {
     "name": "matt-house-e",
     "url": "https://github.com/matt-house-e"
