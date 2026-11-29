@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import inspect
 import logging
 import os
 import re
@@ -17,7 +18,7 @@ from typing import Any
 from ...core.exceptions import StepError
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
-from .base import BatchRequest, BatchResult, LLMAPIError, LLMResponse, is_json
+from .base import BatchRequest, BatchResult, LLMAPIError, LLMResponse, is_json, replaces_tools
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +256,12 @@ class AnthropicClient:
             extra_body = dict(kwargs.pop("extra_body", None) or {})
             extra_body.setdefault("temperature", kwargs.pop("temperature"))
             kwargs["extra_body"] = extra_body
+        # Batch sends every field in the body, so one the SDK's create() does not name
+        # (``top_p`` since anthropic 1.0) works there.  Send it in the body here too,
+        # or the batch row's realtime fallback is a TypeError.
+        for name in _unnamed_params(client.messages.create, provider_kwargs):
+            _refuse_conflict(provider_kwargs, name)
+            kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}), name: kwargs.pop(name)}
         # Warn only when no temperature reaches the API at all (issue #109).
         if "temperature" not in (kwargs.get("extra_body") or {}):
             self._warn_temperature_dropped(model, temperature)
@@ -382,7 +389,12 @@ class AnthropicClient:
             blocks = [block for r in responses for block in r.content]
             citations = _extract_citations(blocks) or _extract_search_results(blocks)
 
-        return LLMResponse(content=content, usage=_sum_usage(responses, model), citations=citations)
+        result = LLMResponse(
+            content=content, usage=_sum_usage(responses, model), citations=citations
+        )
+        if anthropic_tools and not replaces_tools(provider_kwargs):
+            result._searched = bool(citations) or _search_ran(responses)
+        return result
 
     # -- Batch API ---------------------------------------------------------
 
@@ -465,6 +477,8 @@ class AnthropicClient:
 
             # Forward provider_kwargs (e.g. thinking, effort); output_config
             # is deep-merged so the schema survives (#188).
+            for name in _unnamed_params(client.messages.create, req.provider_kwargs):
+                _refuse_conflict(req.provider_kwargs, name)
             request_kwargs = dict(req.provider_kwargs or {})
             request_kwargs.pop("extra_headers", None)
             extra_body = request_kwargs.pop("extra_body", None)
@@ -701,6 +715,35 @@ def _is_temperature_rejection(exc: Exception) -> bool:
     return getattr(exc, "status_code", None) in (None, 400) and "temperature" in str(exc).lower()
 
 
+def _unnamed_params(create: Any, provider_kwargs: dict[str, Any] | None) -> list[str]:
+    """The *provider_kwargs* keys that *create* does not accept as arguments.
+
+    ``temperature`` is left out: ``complete()`` places it itself.
+    """
+    if not provider_kwargs:
+        return []
+    try:
+        params = inspect.signature(create).parameters.values()
+    except (TypeError, ValueError):
+        return []
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params):
+        return []
+    names = {p.name for p in params}
+    return [k for k in provider_kwargs if k not in names and k != "temperature"]
+
+
+def _refuse_conflict(provider_kwargs: dict[str, Any] | None, name: str) -> None:
+    """Raise if *name* has one value at the top level and another in ``extra_body``."""
+    kwargs = provider_kwargs or {}
+    extra_body = kwargs.get("extra_body")
+    if isinstance(extra_body, dict) and extra_body.get(name, kwargs[name]) != kwargs[name]:
+        raise LLMAPIError(
+            f"provider_kwargs sets '{name}' to different values at the top level "
+            f"and in 'extra_body'. Keep one.",
+            retryable=False,
+        )
+
+
 def _merge_provider_kwargs(params: dict[str, Any], provider_kwargs: dict[str, Any] | None) -> None:
     """Merge *provider_kwargs* into *params* in place.
 
@@ -920,6 +963,25 @@ def _extract_search_results(blocks: list[Any]) -> list[Citation]:
                 seen_urls.add(url)
                 citations.append(Citation(url=url, title=getattr(result, "title", "") or ""))
     return citations
+
+
+def _search_ran(responses: list[Any]) -> bool:
+    """True when any response of the turn shows a search that returned.
+
+    A failed search has an error object, not a list, as its content.  The usage
+    count covers searches made from inside code execution.
+    """
+    for response in responses:
+        for block in response.content:
+            if getattr(block, "type", None) == "web_search_tool_result" and isinstance(
+                getattr(block, "content", None), list
+            ):
+                return True
+        server_tools = getattr(getattr(response, "usage", None), "server_tool_use", None)
+        count = getattr(server_tools, "web_search_requests", None)
+        if isinstance(count, int) and count > 0:
+            return True
+    return False
 
 
 def _extract_citations(blocks: list[Any]) -> list[Citation]:

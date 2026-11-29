@@ -36,7 +36,7 @@ result = pipeline.run(data, config=config)
 4. **Submit batch job** -- the provider's batch API receives the payload.
 5. **Poll until complete** -- status is checked every `batch_poll_interval` seconds.
 6. **Parse results and cache** -- responses are parsed with `parse_response()` and cached for future runs.
-7. **Realtime fallback** -- any rows that fail in the batch are automatically retried via the realtime API.
+7. **Realtime fallback** -- any rows that fail in the batch are automatically retried via the realtime API. A batch answer that was billed but could not be used (cut off, or the wrong shape) is counted in `result.cost` as well as the call that replaced it. Realtime attempts that fail are not counted.
 
 ## Configuration
 
@@ -129,4 +129,6 @@ The Anthropic adapter uses the Message Batches API. System messages automaticall
 - **Long-running.** Batches can take minutes to hours depending on provider load and batch size. The `batch_timeout` config (default 24 hours) controls the maximum wait.
 - **Enable caching.** Without caching, re-running a pipeline resubmits all rows. The `for_batch()` preset enables caching by default.
 - **Enable checkpointing.** If the process crashes mid-poll, checkpointing lets you resume without resubmitting completed steps. The `for_batch()` preset enables this too.
+- **Tokens are not split by price.** A step's usage adds its batch attempts and its realtime fallbacks together under `execution_mode="batch"`, and the two are priced differently. If rows fell back, pricing it all at the batch rate is too low.
+- **OpenAI settings work in either spelling.** Batch uses Chat Completions and realtime uses Responses. `reasoning_effort` / `reasoning.effort`, `verbosity` / `text.verbosity`, `response_format` / `text.format` and the token limits (`max_tokens`, `max_completion_tokens`, `max_output_tokens`) are converted to what each route takes. Two different values for one setting raise an error before anything is sent. This covers top-level keys, not `extra_body`. Settings only one route has, such as `seed` or `reasoning.summary`, are passed on as they are and fail on the other.
 - **`provider_kwargs` are part of the cache key.** Changing `provider_kwargs` between runs re-runs (and resubmits) the step.

@@ -12,14 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 PDF attachments work on OpenAI and Gemini as well as Anthropic, and the prompt is easier to control: `outside_knowledge=False` keeps a step to what it is given, the default wording no longer pushes the model to fill gaps, and a new guide shows the prompt in full.
 
 ### Behaviour changes
+- `LLMStep`s using the generated prompt (no custom `system_prompt`) re-run once after upgrading, at cost, so the cache doesn't mix answers to the old and new prompts. Other steps re-run only if an upstream answer changed. Finish any checkpointed run first: checkpoints are not covered. (#236)
+- OpenAI realtime: `provider_kwargs={"text": {...}}` is merged with accrue's output format instead of replacing it, so `verbosity` no longer turns the schema off. Cached rows keep their answers. (#243)
 - OpenAI and Gemini requests over 50 MB, counted base64-encoded, fail their row before sending. Set the client's `max_request_bytes` to change it. (#179)
 - A Gemini JSON response cut off at `max_tokens` fails the row with an error saying so, instead of being retried. (#179)
-- The generated prompt no longer tells the model to "always attempt to determine a value" from its general knowledge. It now says to work from what is given first, use only what it reliably knows beyond that, not to infer from what is typical, and that a missing value is better than a guess. Expect more empty cells where the data has no answer. The prompt text is not part of the cache key, so cached rows keep their old answers until the step re-runs or you call `pipeline.clear_cache(step=...)`. (#228)
+- The generated prompt no longer tells the model to "always attempt to determine a value" from its general knowledge. It now says to work from what is given first, use only what it reliably knows beyond that, not to infer from what is typical, and that a missing value is better than a guess. Expect more empty cells where the data has no answer. Cached rows are not reused; see the first line. (#228)
+
+### Fixed
+- `result.cost` includes batch answers that were billed but unusable and re-sent in realtime. (#242)
+- A batch row's realtime fallback no longer fails with a `TypeError` over `provider_kwargs`: OpenAI effort, verbosity, output format and token limits work in either spelling on both routes, and Anthropic body fields the SDK doesn't name reach the API. (#243)
+- Switching `structured_outputs` re-runs a step that uses the generated prompt. The cache used to return the old answer. (#236)
+- Grounded OpenAI steps no longer fail when a reasoning item has no content (or annotations are null), and an unrelated `TypeError` from a client is no longer reported as a client without `tools` support. (#247)
 
 ### Added
 - `attachments=` sends PDFs on OpenAI (realtime and batch) and Gemini, as well as Anthropic. Non-PDFs, gateways and text-only models fail the row before any call. (#179)
-- `LLMStep(outside_knowledge=False)` for extraction: the step answers only from the row, prior results, attached documents and search results, never from memory. (#228)
+- `LLMStep(outside_knowledge=False)` for extraction: the step is told to answer only from the row, prior results, attached documents and search results. It greatly reduces filling from memory but isn't a guarantee, so check extraction that matters. (#228)
 - A guide, "The prompt accrue sends", with the generated prompt in full, how to print yours without calling a model, and a template for replacing it with `system_prompt=`. (#228)
+- A grounded step logs one warning when rows were answered without a web search (OpenAI, Anthropic, Gemini 3 and 4). The web search guide now explains that Gemini searches but leaves sources out of JSON answers. (#231)
 
 ## [1.8.0] - 2026-11-28
 

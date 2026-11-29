@@ -10,6 +10,8 @@ import pytest
 from ._cassette import CASSETTE_DIR, PINNED_HEADERS, RESPONSE_HEADERS, SCHEMA_VERSION
 from ._redact import scan
 
+FIXTURE_DIR = Path(__file__).parent / "fixtures"
+
 MAX_CASSETTE_BYTES = 50_000
 MAX_TOTAL_BYTES = 1_000_000
 
@@ -55,6 +57,13 @@ def test_cassettes_are_the_only_files_in_their_directory():
     """Nothing escapes the checks above by having another extension."""
     others = [p for p in CASSETTE_DIR.rglob("*") if p.is_file() and p.suffix != ".json"]
     assert others == []
+
+
+@pytest.mark.parametrize(
+    "path", sorted(p for p in FIXTURE_DIR.rglob("*") if p.is_file()), ids=lambda p: p.name
+)
+def test_fixtures_hold_nothing_private(path):
+    assert scan(path.read_text(encoding="utf-8", errors="replace")) == []
 
 
 def test_total_size():

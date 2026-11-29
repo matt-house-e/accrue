@@ -33,6 +33,14 @@ from typing import Any, NamedTuple
 from ..schemas.field_spec import FieldSpec
 from .schema_builder import allowed_enum, is_nullable
 
+#: Version of the generated instructions (Role, Context, Field Specification Keys and
+#: Output Rules). It is part of the cache key of steps that use them, so bumping it
+#: re-runs every such step once. Bump it when a wording change could change an answer,
+#: here or in the shared sections below; ``tests/test_prompt_version.py`` pins both.
+#: Steps with a custom ``system_prompt`` do not have it in their key: only the shared
+#: sections reach them.
+PROMPT_VERSION = 1
+
 #: Task instruction closing the user message, before the final reminder.
 TASK_INSTRUCTION = "Analyze the provided data and return the requested fields as JSON."
 
@@ -45,7 +53,7 @@ SOURCES_RULE_KNOWLEDGE = (
     "is typical."
 )
 
-#: The same rule with ``outside_knowledge=False``: answers come only from what is given.
+#: The same rule with ``outside_knowledge=False``: told to use only what is given.
 SOURCES_RULE_GIVEN_ONLY = (
     "- Use only what you are given: the row data, prior results, and any attached documents "
     "or search results. Do not add facts from memory, even ones you are sure of. If what you "
@@ -101,9 +109,9 @@ def build_prompt(
             have names but no specs, so the prompt still names them.
         outside_knowledge: When True (the default) the model may fill a value
             from what it knows when the row does not contain it.  When False
-            the output rules restrict it to the row, prior results and
-            anything attached or retrieved for the step.  Ignored when
-            ``custom_system_prompt`` is set.
+            the output rules tell it to use only the row, prior results and
+            anything attached or retrieved for the step, which is not a
+            guarantee.  Ignored when ``custom_system_prompt`` is set.
 
     Returns:
         :class:`PromptParts` with the cacheable ``system`` half and the

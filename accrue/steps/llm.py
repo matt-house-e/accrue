@@ -20,7 +20,7 @@ from ..schemas.grounding import GroundingConfig
 from ..utils.logger import get_logger
 from .attachments import normalize_attachments
 from .base import StepContext, StepResult
-from .prompt_builder import PromptParts, build_prompt
+from .prompt_builder import PROMPT_VERSION, PromptParts, build_prompt
 from .providers.base import LLMAPIError, LLMClient, LLMResponse, is_batch_capable
 from .providers.documents import check_documents
 from .providers.limits import client_limit, estimate_request_bytes, oversize_error
@@ -227,8 +227,11 @@ class LLMStep:
                 default) suits research and classification.  Set ``False``
                 for extraction, where a value that is not in the row, the
                 prior results, the attached documents or the search results
-                should come back empty.  It changes the generated prompt and
-                the cache key.  Ignored when ``system_prompt`` is set.
+                should come back empty.  It is an instruction to the model:
+                it greatly reduces filling from memory but is not a
+                guarantee, so check extraction that matters.  It changes the
+                generated prompt and the cache key.  Ignored, and not in the
+                key, when ``system_prompt`` is set.
         """
         if run_if is not None and skip_if is not None:
             raise PipelineError(
@@ -467,6 +470,23 @@ class LLMStep:
         return build_json_schema(self._field_specs)
 
     # -- message building ------------------------------------------------
+
+    @property
+    def _generated_prompt_settings(self) -> dict[str, Any] | None:
+        """What the cache key needs to know about the generated prompt.
+
+        ``None`` with a custom ``system_prompt``, which replaces the generated
+        text and ignores ``outside_knowledge``.
+        """
+        # `is not None`, as in build_prompt(): an empty string is a custom prompt.
+        if self._custom_system_prompt is not None:
+            return None
+        return {
+            "version": PROMPT_VERSION,
+            "outside_knowledge": bool(self.outside_knowledge),
+            # Selects between two output rules.
+            "structured_outputs": self._use_structured_outputs,
+        }
 
     def _build_prompt(self, ctx: StepContext) -> PromptParts:
         """Build the system/user prompt halves using the dynamic prompt builder.
@@ -830,6 +850,7 @@ class LLMStep:
             last_parse_error: BaseException | None = None
             content: str = ""
             call_t0 = time.monotonic()
+            searched: list[bool | None] = []
 
             try:
                 # An LLMAPIError from complete() is not caught here; it falls
@@ -847,8 +868,11 @@ class LLMStep:
                             tools=tools,
                             provider_kwargs=self.provider_kwargs,
                         )
-                    except TypeError:
-                        if tools is not None:
+                    except TypeError as exc:
+                        # Other TypeErrors are not about tools: report them as they are.
+                        if tools is not None and (
+                            "unexpected keyword argument 'tools'" in str(exc)
+                        ):
                             raise StepError(
                                 f"LLMStep '{self.name}' uses grounding but the "
                                 f"configured LLM client does not support the 'tools' "
@@ -859,6 +883,9 @@ class LLMStep:
                             )
                         raise
 
+                    # A custom client's response may answer any attribute.
+                    ran = getattr(response, "_searched", None)
+                    searched.append(ran if isinstance(ran, bool) else None)
                     try:
                         result = self.parse_response(response)
                     except (json.JSONDecodeError, ValidationError) as exc:
@@ -911,6 +938,12 @@ class LLMStep:
                     # Enrich metadata with retry info
                     result.metadata["attempts"] = total_attempts
                     result.metadata["api_retries"] = api_attempt
+                    # A parse retry answers from the same conversation, so a
+                    # search in any of its calls counts.  Unknown stays unknown.
+                    if self._grounding_config is not None:
+                        result.metadata["searched"] = (
+                            True if True in searched else None if None in searched else False
+                        )
                     return result
 
                 # All parse retries exhausted

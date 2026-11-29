@@ -124,7 +124,7 @@ LLMStep(
     provider_kwargs: dict | None = None,      # merged into the API call; part of the cache key
     attachments: str | None = None,           # column holding Document / path / bytes / list
     run_on_upstream_error: bool = False,      # run even if a depends_on step failed on this row
-    outside_knowledge: bool = True,           # False: answer only from the row, never from memory (after 1.8.0)
+    outside_knowledge: bool = True,           # False: told to answer only from the row, not a guarantee (after 1.8.0)
 )
 ```
 
@@ -202,7 +202,7 @@ EnrichmentConfig(
 
 Presets: `EnrichmentConfig.for_development()`, `for_production()`, `for_server()`, `for_batch()`.
 
-Caching needs both `config.enable_caching` and the step's `cache` (both default `True`). The LLM cache key covers the row, prior results, field specs, model, the step's `temperature` / `max_tokens`, prompts, grounding, schema and `provider_kwargs`.
+Caching needs both `config.enable_caching` and the step's `cache` (both default `True`). The LLM cache key covers the row, prior results, field specs, model, the step's `temperature` / `max_tokens`, prompts (your text, or the version of accrue's generated prompt), grounding, schema and `provider_kwargs`.
 
 ## FieldSpec
 
@@ -229,7 +229,7 @@ GroundingConfig(allowed_domains=None, blocked_domains=None,
                 user_location=None, max_searches=None, provider_kwargs=None)
 ```
 
-`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. Google ignores `allowed_domains` and `user_location`, each with a warning. All three take `blocked_domains`; Anthropic rejects `allowed_domains` and `blocked_domains` together. A long Anthropic search that ends in `pause_turn` is resumed up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed.
+`grounding=True` means `GroundingConfig()`. `max_searches` only applies to Anthropic. Google ignores `allowed_domains` and `user_location`, each with a warning. All three take `blocked_domains`; Anthropic rejects `allowed_domains` and `blocked_domains` together. A long Anthropic search that ends in `pause_turn` is resumed up to `AnthropicClient(max_pause_continuations=5)` times, with usage and sources summed. The model decides whether to search: accrue logs one warning per step when rows were answered without one (OpenAI, Anthropic, Gemini 3 and 4). Gemini often returns no `sources` with a grounded step even when it searched; use `web_search()` when you need URLs there.
 
 ## Document (attachments)
 

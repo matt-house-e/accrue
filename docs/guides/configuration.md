@@ -104,7 +104,7 @@ Setting `max_workers` too high for your tier results in 429 rate-limit errors. T
 
 ## Caching
 
-Enable caching to skip redundant API calls. The cache key is derived from the input row data, field specs, model, and temperature. Cached results are stored in a SQLite database at `{cache_dir}/cache.db`.
+Enable caching to skip redundant API calls. The cache key is derived from the input row data, field specs, model, prompts and other step settings ([full list](caching.md#what-is-in-the-cache-key)). Cached results are stored in a SQLite database at `{cache_dir}/cache.db`.
 
 ```python
 config = EnrichmentConfig(

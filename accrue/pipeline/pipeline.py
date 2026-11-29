@@ -1777,6 +1777,11 @@ class Pipeline:
         cache_hits = 0
         cache_misses = 0
         rows_skipped = 0
+        # Grounded rows whose response said whether a search ran, and those
+        # where it said none did.
+        grounded = getattr(step, "_grounding_config", None) is not None
+        search_known = 0
+        unsearched_rows: list[int] = []
         step_cache_enabled = cache_manager is not None and getattr(step, "cache", True)
 
         # Track per-row from_cache, skipped status, and wall-clock time (#128)
@@ -1887,7 +1892,7 @@ class Pipeline:
             exc: BaseException | None,
         ) -> None:
             """Process a completed row: record result/error, fire hook, update progress."""
-            nonlocal completed_count, raise_exc
+            nonlocal completed_count, raise_exc, search_known
 
             if exc is not None:
                 row_error = RowError(
@@ -1930,6 +1935,13 @@ class Pipeline:
                 results[idx] = result_or_none.values
                 if result_or_none.usage:
                     usage_list.append(result_or_none.usage)
+                # Only grounded steps: a custom step's result may have no metadata.
+                metadata = getattr(result_or_none, "metadata", None) if grounded else None
+                searched = (metadata or {}).get("searched")
+                if isinstance(searched, bool):
+                    search_known += 1
+                    if not searched:
+                        unsearched_rows.append(idx)
 
                 # Fire on_row_complete as background task (non-blocking)
                 if hooks.on_row_complete:
@@ -2044,6 +2056,19 @@ class Pipeline:
         row_bar.close()
 
         step_values[step.name] = results
+
+        if unsearched_rows:
+            unsearched_rows.sort()
+            shown = ", ".join(map(str, unsearched_rows[:10]))
+            logger.warning(
+                "Step '%s': %d of %d grounded rows show no sign of a web search, so those "
+                "answers may come from the model's own knowledge (row index %s%s).",
+                step.name,
+                len(unsearched_rows),
+                search_known,
+                shown,
+                ", ..." if len(unsearched_rows) > 10 else "",
+            )
 
         # Aggregate usage for this step
         step_usage: StepUsage | None = None
@@ -2430,28 +2455,37 @@ class Pipeline:
         # ── Phase 5: Parse results and cache ───────────────────────────
         retry_indices: list[int] = []
         succeeded = 0
+        # usage_list holds one entry per billed attempt, and a row that is re-sent in
+        # realtime has two, so answered rows are counted apart from it.
+        rows_with_usage = 0
+        billed_failed_rows = 0
 
         for idx in uncached_indices:
             custom_id = f"row-{idx}"
             if custom_id in all_responses:
                 response = all_responses[custom_id]
+                # Billed whether or not the answer is usable.
+                billed = getattr(response, "usage", None)
                 try:
                     step_result = step.parse_response(response)
+                    billed = step_result.usage
                     results[idx] = step_result.values
-                    if step_result.usage:
-                        usage_list.append(step_result.usage)
 
                     # Cache store
                     if step_cache_enabled and cache_keys.get(idx):
                         cache_manager.set(cache_keys[idx], step.name, step_result.values)
                     cache_misses += 1
                     succeeded += 1
+                    if billed:
+                        rows_with_usage += 1
                     row_bar.update(1)
                 except (_json.JSONDecodeError, Exception) as exc:
                     logger.warning(
                         "Step '%s' batch parse failed for row %d: %s", step.name, idx, exc
                     )
                     retry_indices.append(idx)
+                if billed:
+                    usage_list.append(billed)
             else:
                 error_msg = all_errors_map.get(custom_id, "batch request failed")
                 logger.warning("Step '%s' batch row %d failed: %s", step.name, idx, error_msg)
@@ -2487,6 +2521,7 @@ class Pipeline:
                 results[idx] = step_result.values
                 if step_result.usage:
                     usage_list.append(step_result.usage)
+                    rows_with_usage += 1
 
                 if step_cache_enabled and cache_keys.get(idx):
                     cache_manager.set(cache_keys[idx], step.name, step_result.values)
@@ -2499,6 +2534,9 @@ class Pipeline:
                     error=exc,
                 )
                 errors.append(row_error)
+                # Still holds a response whose batch attempt was billed.
+                if getattr(all_responses.get(f"row-{idx}"), "usage", None):
+                    billed_failed_rows += 1
                 results[idx] = {f: None for f in step.fields}
                 row_bar.update(1)
 
@@ -2544,7 +2582,7 @@ class Pipeline:
             if step_cache_enabled:
                 rows_processed = cache_hits + cache_misses
             else:
-                rows_processed = len(usage_list)
+                rows_processed = rows_with_usage
 
             step_usage = StepUsage(
                 prompt_tokens=sum(u.prompt_tokens for u in usage_list),
@@ -2561,6 +2599,7 @@ class Pipeline:
                 batch_id=primary_batch_id,
                 batch_ids=list(batch_ids),
             )
+            step_usage._billed_failed_rows = billed_failed_rows
 
         elapsed = _time.monotonic() - step_start
         return errors, step_usage, elapsed

@@ -60,7 +60,7 @@ Frozen dataclass, and its `repr` prints the title, media type, and byte count â€
 | Sent as | base64 `document` block | base64 `input_file` (realtime) or `file` (batch) part | inline `application/pdf` part | |
 | Title | Document title | Filename | A text line before the document | |
 
-The provider is picked from the model name, so the same pipeline runs on each by changing `model=` (`provider_kwargs`, if you set any, are specific to a provider, and on OpenAI differ between batch and realtime).
+The provider is picked from the model name, so the same pipeline runs on each by changing `model=` (`provider_kwargs`, if you set any, are specific to a provider).
 
 **What can't be sent fails the row.** On OpenAI and Gemini, accrue checks the documents before any call and gives the row a `StepError` naming the row, model and reason. No call is made for that row, realtime or batch, and the other rows carry on. It refuses:
 

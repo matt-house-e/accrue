@@ -1,0 +1,50 @@
+This guide is invented for accrue's replay tests. It describes no real company.
+
+Section 1: Energy
+
+Choose Energy when the company installs, owns or maintains equipment that generates, stores or distributes power.
+Typical examples are turbine crews, battery yards, meter fitters and heat network operators.
+One exception: fuel retailers with a shop attached belong to Food when most of their staff work in the shop.
+
+1.1 When the description mentions staff, read it as evidence about what the company does for a living and not about who it buys from. A company in Energy may share its staff with a neighbour in another sector, so weigh the staff against the main activity stated in the row and prefer the main activity when the two point in different directions.
+1.2 When the description mentions premises, read it as evidence about what the company does for a living and not about who it buys from. A company in Energy may share its premises with a neighbour in another sector, so weigh the premises against the main activity stated in the row and prefer the main activity when the two point in different directions.
+1.3 When the description mentions equipment, read it as evidence about what the company does for a living and not about who it buys from. A company in Energy may share its equipment with a neighbour in another sector, so weigh the equipment against the main activity stated in the row and prefer the main activity when the two point in different directions.
+1.4 When the description mentions customers, read it as evidence about what the company does for a living and not about who it buys from. A company in Energy may share its customers with a neighbour in another sector, so weigh the customers against the main activity stated in the row and prefer the main activity when the two point in different directions.
+1.5 When the description mentions contracts, read it as evidence about what the company does for a living and not about who it buys from. A company in Energy may share its contracts with a neighbour in another sector, so weigh the contracts against the main activity stated in the row and prefer the main activity when the two point in different directions.
+1.6 When the description mentions seasons, read it as evidence about what the company does for a living and not about who it buys from. A company in Energy may share its seasons with a neighbour in another sector, so weigh the seasons against the main activity stated in the row and prefer the main activity when the two point in different directions.
+1.7 When the description mentions suppliers, read it as evidence about what the company does for a living and not about who it buys from. A company in Energy may share its suppliers with a neighbour in another sector, so weigh the suppliers against the main activity stated in the row and prefer the main activity when the two point in different directions.
+1.8 When the description mentions regulators, read it as evidence about what the company does for a living and not about who it buys from. A company in Energy may share its regulators with a neighbour in another sector, so weigh the regulators against the main activity stated in the row and prefer the main activity when the two point in different directions.
+
+Section 2: Food
+
+Choose Food when the company grows, processes, packs or cooks anything people eat or drink.
+Typical examples are bakeries, canneries, dairies and school caterers.
+One exception: a haulier that only moves chilled goods belongs to Transport.
+
+2.1 When the description mentions staff, read it as evidence about what the company does for a living and not about who it buys from. A company in Food may share its staff with a neighbour in another sector, so weigh the staff against the main activity stated in the row and prefer the main activity when the two point in different directions.
+2.2 When the description mentions premises, read it as evidence about what the company does for a living and not about who it buys from. A company in Food may share its premises with a neighbour in another sector, so weigh the premises against the main activity stated in the row and prefer the main activity when the two point in different directions.
+2.3 When the description mentions equipment, read it as evidence about what the company does for a living and not about who it buys from. A company in Food may share its equipment with a neighbour in another sector, so weigh the equipment against the main activity stated in the row and prefer the main activity when the two point in different directions.
+2.4 When the description mentions customers, read it as evidence about what the company does for a living and not about who it buys from. A company in Food may share its customers with a neighbour in another sector, so weigh the customers against the main activity stated in the row and prefer the main activity when the two point in different directions.
+2.5 When the description mentions contracts, read it as evidence about what the company does for a living and not about who it buys from. A company in Food may share its contracts with a neighbour in another sector, so weigh the contracts against the main activity stated in the row and prefer the main activity when the two point in different directions.
+2.6 When the description mentions seasons, read it as evidence about what the company does for a living and not about who it buys from. A company in Food may share its seasons with a neighbour in another sector, so weigh the seasons against the main activity stated in the row and prefer the main activity when the two point in different directions.
+2.7 When the description mentions suppliers, read it as evidence about what the company does for a living and not about who it buys from. A company in Food may share its suppliers with a neighbour in another sector, so weigh the suppliers against the main activity stated in the row and prefer the main activity when the two point in different directions.
+2.8 When the description mentions regulators, read it as evidence about what the company does for a living and not about who it buys from. A company in Food may share its regulators with a neighbour in another sector, so weigh the regulators against the main activity stated in the row and prefer the main activity when the two point in different directions.
+
+Section 3: Transport
+
+Choose Transport when the company moves people or goods, or keeps the routes they use in working order.
+Typical examples are ferry lines, depots, signalling contractors and courier firms.
+One exception: a vehicle leasing company belongs to Other unless it also drives the vehicles.
+
+3.1 When the description mentions staff, read it as evidence about what the company does for a living and not about who it buys from. A company in Transport may share its staff with a neighbour in another sector, so weigh the staff against the main activity stated in the row and prefer the main activity when the two point in different directions.
+3.2 When the description mentions premises, read it as evidence about what the company does for a living and not about who it buys from. A company in Transport may share its premises with a neighbour in another sector, so weigh the premises against the main activity stated in the row and prefer the main activity when the two point in different directions.
+3.3 When the description mentions equipment, read it as evidence about what the company does for a living and not about who it buys from. A company in Transport may share its equipment with a neighbour in another sector, so weigh the equipment against the main activity stated in the row and prefer the main activity when the two point in different directions.
+3.4 When the description mentions customers, read it as evidence about what the company does for a living and not about who it buys from. A company in Transport may share its customers with a neighbour in another sector, so weigh the customers against the main activity stated in the row and prefer the main activity when the two point in different directions.
+3.5 When the description mentions contracts, read it as evidence about what the company does for a living and not about who it buys from. A company in Transport may share its contracts with a neighbour in another sector, so weigh the contracts against the main activity stated in the row and prefer the main activity when the two point in different directions.
+3.6 When the description mentions seasons, read it as evidence about what the company does for a living and not about who it buys from. A company in Transport may share its seasons with a neighbour in another sector, so weigh the seasons against the main activity stated in the row and prefer the main activity when the two point in different directions.
+3.7 When the description mentions suppliers, read it as evidence about what the company does for a living and not about who it buys from. A company in Transport may share its suppliers with a neighbour in another sector, so weigh the suppliers against the main activity stated in the row and prefer the main activity when the two point in different directions.
+3.8 When the description mentions regulators, read it as evidence about what the company does for a living and not about who it buys from. A company in Transport may share its regulators with a neighbour in another sector, so weigh the regulators against the main activity stated in the row and prefer the main activity when the two point in different directions.
+
+Section 4: Summaries
+
+Write the summary as a plain phrase without a full stop. Name the activity first and the customer second. Leave out the company's name, its age and any praise it gives itself. Keep to the word limit in the field's instruction even when the row offers more detail than fits.
