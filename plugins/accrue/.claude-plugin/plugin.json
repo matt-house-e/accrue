@@ -9,5 +9,18 @@
   },
   "homepage": "https://github.com/matt-house-e/accrue",
   "repository": "https://github.com/matt-house-e/accrue",
-  "license": "MIT"
+  "license": "MIT",
+  "documentationUrl": "https://matt-house-e.github.io/accrue/getting-started/claude-code-skill/",
+  "keywords": [
+    "data enrichment",
+    "llm",
+    "csv",
+    "spreadsheet",
+    "pandas",
+    "structured extraction",
+    "classification",
+    "batch",
+    "lead enrichment",
+    "pipeline"
+  ]
 }
