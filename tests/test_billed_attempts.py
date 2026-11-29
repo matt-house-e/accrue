@@ -555,6 +555,26 @@ class TestCustomCode:
         step = LLMStep("s", fields={"f": "p"}, client=Client(), max_retries=1)
         assert self._cost(step, tmp_path).cost.total_tokens == 4
 
+    def test_another_librarys_usage_attribute_is_left_alone(self, tmp_path):
+        error = ValueError("boom")
+        error._usage = {"theirs": 1}  # type: ignore[attr-defined]
+        result = self._cost(_scripted(error), tmp_path)
+        assert result.cost.steps == {}
+        assert error._usage == {"theirs": 1}  # type: ignore[attr-defined]
+
+    def test_two_llm_calls_before_a_custom_step_fails(self, tmp_path):
+        inner = _scripted(*[LLMResponse(GOOD, _usage(1))] * 2)
+
+        class Wrapper:
+            name, fields, depends_on = "s", ["f"], []
+
+            async def run(self, ctx: StepContext) -> StepResult:
+                await inner.run(ctx)
+                await inner.run(ctx)
+                raise ValueError("later")
+
+        assert self._cost(Wrapper(), tmp_path).cost.total_tokens == 4
+
     def test_paused_turn_that_a_step_times_out(self, tmp_path):
         api = FakeAnthropic("paused")
         client = api.client()
@@ -650,6 +670,25 @@ def test_batch_fallback_whose_cache_write_fails(tmp_path, monkeypatch):
     assert usage.prompt_tokens == 2111
     assert usage.rows_processed == 0
     assert usage._billed_failed_rows == 2
+
+
+def test_batch_row_with_no_response_whose_fallback_is_not_cached(tmp_path, monkeypatch):
+    from accrue.core.cache import CacheManager
+
+    class NoResponse(BatchClient):
+        async def poll_batch(self, batch_id: str, **kwargs: Any) -> BatchResult:
+            return BatchResult({}, failed_ids=["row-0"], errors={"row-0": "boom"})
+
+    def fail(*args: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(CacheManager, "set", fail)
+    client = NoResponse(LLMResponse(GOOD, _usage(100)))
+    step = LLMStep("s", fields={"f": "p"}, client=client, batch=True, max_retries=0)
+    result = Pipeline([step]).run([{"x": 0}], config=_config(tmp_path, enable_caching=True))
+    usage = result.cost.steps["s"]
+    assert usage.prompt_tokens == 100
+    assert usage._billed_failed_rows == 1
 
 
 @pytest.mark.parametrize("usage", [_usage(100), None])

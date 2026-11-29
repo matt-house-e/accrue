@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from numbers import Number
+from numbers import Real
 from typing import Any
 
 from ..schemas.base import UsageInfo
@@ -39,7 +39,11 @@ def take_usage(exc: BaseException) -> Any:
 
     A custom client may raise one exception for several rows.
     """
-    return getattr(exc, "__dict__", {}).pop("_usage", None)
+    usage = getattr(exc, "_usage", None)
+    if not isinstance(usage, UsageInfo):
+        return None  # Not ours: another library's error may use the name.
+    del exc._usage  # type: ignore[attr-defined]
+    return usage
 
 
 @contextmanager
@@ -71,6 +75,6 @@ def sum_usage(usages: Iterable[Any]) -> UsageInfo | None:
             value = getattr(usage, name, None)
             if name == "model":
                 total.model = total.model or (value if isinstance(value, str) else "")
-            elif isinstance(value, Number):
+            elif isinstance(value, Real):
                 setattr(total, name, getattr(total, name) + value)
     return total
