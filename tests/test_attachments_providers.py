@@ -274,6 +274,18 @@ class TestGemini:
         if errors:
             assert "truncated at max_tokens" in str(result.errors[0].error)
 
+    @pytest.mark.asyncio
+    async def test_truncated_answer_is_billed(self, google, tmp_path):
+        client, fake = google
+        fake.reply = SimpleNamespace(
+            text='{"code": "K',
+            usage_metadata=SimpleNamespace(prompt_token_count=50, candidates_token_count=5),
+            candidates=[SimpleNamespace(finish_reason=SimpleNamespace(value="MAX_TOKENS"))],
+        )
+        result = await _run(_step(client, "gemini-3.1-flash-lite"), [PDF_A], _config(tmp_path))
+        assert len(result.errors) == 1
+        assert result.cost.total_tokens == 55
+
     def test_has_no_batch_path(self):
         assert not is_batch_capable(GoogleClient(api_key="k"))
 

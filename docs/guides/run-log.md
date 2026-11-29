@@ -141,7 +141,7 @@ A cell that is rate-limited once, then parses cleanly:
 | `from_cache` | `bool` | Result served from the SQLite cache. |
 | `values` | `object \| null` | The row's output values, internal `__`-prefixed keys included — consumers filter those; the log stays complete. Non-JSON values (datetimes, etc.) degrade to strings; `NaN` / `±inf` become `null` (a bare `NaN` literal is not JSON). A value that cannot be encoded at all — non-string dict keys, a reference cycle — is replaced wholesale by `{"__unserializable__": true}` so the record is still emitted. `null` when the row errored or produced no values. Rows a predicate skipped carry their skip-default values; rows skipped because of an upstream failure carry `null` for every field. |
 | `error` | `object \| null` | `{type, msg, retryable}` — exception class name and message, with known secret patterns redacted as `***REDACTED***`, and whether the error is [transient](#error-objects-and-retryable). `null` unless `status` is `"error"`. |
-| `usage` | `object \| null` | [Usage object](#usage-objects-and-cost) for this row. `null` when unavailable: function steps, cache hits, skipped rows, and batch mode. |
+| `usage` | `object \| null` | [Usage object](#usage-objects-and-cost) for this row, over every billed attempt, whether it ended `"ok"` or `"error"`. `null` when unavailable: function steps, rows the provider reported no usage for, cache hits, skipped rows, and batch mode. |
 | `elapsed_ms` | `float \| null` | Wall-clock milliseconds for this row (excludes queue/semaphore wait). `null` in batch mode. |
 
 ### `step_end` — per step, after all its rows

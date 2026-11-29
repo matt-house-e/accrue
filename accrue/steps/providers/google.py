@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
+from ..billing import usage_on_error
 from .base import LLMAPIError, LLMResponse, is_json
 from .documents import PDF, check_documents, document_bytes, pdf_problem
 
@@ -155,34 +156,35 @@ class GoogleClient:
         except Exception as exc:
             raise _classify_google_exc(exc, model) from exc
 
-        searched = bool(gemini_tools) and _search_ran(response)
-        if reports_searches:
-            _drop_tool_parts(response)
-        content = response.text or ""
+        with usage_on_error(lambda: _usage_from_metadata(response.usage_metadata, model)):
+            searched = bool(gemini_tools) and _search_ran(response)
+            if reports_searches:
+                _drop_tool_parts(response)
+            content = response.text or ""
 
-        # Cut off at max_output_tokens: a parse retry would send the same
-        # request, documents included, only to be cut off again.
-        if response_format and _truncated_at_max_tokens(response) and not is_json(content):
-            raise LLMAPIError(
-                f"Google response for model '{model}' was truncated at "
-                f"max_tokens={max_tokens}; the JSON is incomplete. Raise the step's "
-                f"max_tokens (thinking tokens count towards it).",
-                retryable=False,
-            )
+            # Cut off at max_output_tokens: a parse retry would send the same
+            # request, documents included, only to be cut off again.
+            if response_format and _truncated_at_max_tokens(response) and not is_json(content):
+                raise LLMAPIError(
+                    f"Google response for model '{model}' was truncated at "
+                    f"max_tokens={max_tokens}; the JSON is incomplete. Raise the step's "
+                    f"max_tokens (thinking tokens count towards it).",
+                    retryable=False,
+                )
 
-        # Extract citations from grounding metadata
-        citations = _extract_citations(response) if gemini_tools else []
+            # Extract citations from grounding metadata
+            citations = _extract_citations(response) if gemini_tools else []
 
-        usage = _usage_from_metadata(response.usage_metadata, model)
+            usage = _usage_from_metadata(response.usage_metadata, model)
 
-        result = LLMResponse(content=content, usage=usage, citations=citations)
-        if searched:
-            result._searched = True
-        elif reports_searches and content:
-            # Only now does the absence of a search mean anything.  An empty
-            # response (a blocked prompt, say) says nothing either way.
-            result._searched = False
-        return result
+            result = LLMResponse(content=content, usage=usage, citations=citations)
+            if searched:
+                result._searched = True
+            elif reports_searches and content:
+                # Only now does the absence of a search mean anything.  An empty
+                # response (a blocked prompt, say) says nothing either way.
+                result._searched = False
+            return result
 
 
 # ---------------------------------------------------------------------------

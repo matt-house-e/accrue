@@ -20,6 +20,7 @@ from ..schemas.grounding import GroundingConfig
 from ..utils.logger import get_logger
 from .attachments import normalize_attachments
 from .base import StepContext, StepResult
+from .billing import record_billed, sum_usage
 from .prompt_builder import PROMPT_VERSION, PromptParts, build_prompt
 from .providers.base import LLMAPIError, LLMClient, LLMResponse, is_batch_capable
 from .providers.documents import check_documents
@@ -817,6 +818,7 @@ class LLMStep:
 
         last_api_error: BaseException | None = None
         total_attempts = 0
+        unusable: list[Any] = []  # usage of attempts that gave no answer
 
         async def _emit(
             kind: str,
@@ -868,10 +870,17 @@ class LLMStep:
                             tools=tools,
                             provider_kwargs=self.provider_kwargs,
                         )
-                    except TypeError as exc:
+                    except Exception as exc:
+                        # An adapter puts the usage on an error raised after the
+                        # response arrived.
+                        usage = getattr(exc, "_usage", None)
+                        record_billed(usage)
+                        unusable.append(usage)
                         # Other TypeErrors are not about tools: report them as they are.
-                        if tools is not None and (
-                            "unexpected keyword argument 'tools'" in str(exc)
+                        if (
+                            isinstance(exc, TypeError)
+                            and tools is not None
+                            and "unexpected keyword argument 'tools'" in str(exc)
                         ):
                             raise StepError(
                                 f"LLMStep '{self.name}' uses grounding but the "
@@ -883,6 +892,8 @@ class LLMStep:
                             )
                         raise
 
+                    usage = getattr(response, "usage", None)
+                    record_billed(usage)
                     # A custom client's response may answer any attribute.
                     ran = getattr(response, "_searched", None)
                     searched.append(ran if isinstance(ran, bool) else None)
@@ -891,6 +902,7 @@ class LLMStep:
                     except (json.JSONDecodeError, ValidationError) as exc:
                         latency_ms = (time.monotonic() - call_t0) * 1000.0
                         last_parse_error = exc
+                        unusable.append(usage)
                         content = getattr(response, "content", "")
                         status = (
                             "parse_error"
@@ -935,6 +947,9 @@ class LLMStep:
                         if capture_bodies
                         else None,
                     )
+                    # Attempts before this one were billed too.
+                    if any(unusable):
+                        result.usage = sum_usage([*unusable, result.usage])
                     # Enrich metadata with retry info
                     result.metadata["attempts"] = total_attempts
                     result.metadata["api_retries"] = api_attempt

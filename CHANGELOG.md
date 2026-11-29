@@ -13,8 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenAI and Gemini requests over 50 MB, counted base64-encoded, fail their row before sending. Set the client's `max_request_bytes` to change it. (#179)
 - A Gemini JSON response cut off at `max_tokens` fails the row with an error saying so, instead of being retried. (#179)
 - The generated prompt no longer tells the model to "always attempt to determine a value" from its general knowledge. It now says to work from what is given first, use only what it reliably knows beyond that, not to infer from what is typical, and that a missing value is better than a guess. Expect more empty cells where the data has no answer. Cached rows are not reused; see the first line. (#228)
+- Reported costs can rise: `result.cost`, `plan()`, the run log and `RowCompleteEvent.usage` now include realtime attempts that were billed but not used. (#PRNUM)
 
 ### Fixed
+- `result.cost` counts every realtime attempt the provider reports usage for: answers that were cut off or failed to parse, resumed search turns that failed, and rows that end in an error. (#PRNUM)
 - `result.cost` includes batch answers that were billed but unusable and re-sent in realtime. (#242)
 - A batch row's realtime fallback no longer fails with a `TypeError` over `provider_kwargs`: OpenAI effort, verbosity, output format and token limits work in either spelling on both routes, and Anthropic body fields the SDK doesn't name reach the API. (#243)
 - Switching `structured_outputs` re-runs a step that uses the generated prompt. The cache used to return the old answer. (#236)

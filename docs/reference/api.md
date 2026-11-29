@@ -684,7 +684,7 @@ Fired after each row completes within a step.
 | `usage` | `Any \| None` | `None` |
 | `elapsed_ms` | `float \| None` | `None` |
 
-`usage` (a `UsageInfo`) and `elapsed_ms` are populated on the realtime path when available; `None` in batch mode, for cache hits, skipped rows, and steps that emit no usage (e.g. `FunctionStep`).
+`usage` (a `UsageInfo`) and `elapsed_ms` are populated on the realtime path when available, for failed rows too (`usage` covers every billed attempt); `None` in batch mode, for cache hits, skipped rows, and steps that emit no usage (e.g. `FunctionStep`).
 
 ### RowAttemptEvent
 

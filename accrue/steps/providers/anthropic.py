@@ -18,6 +18,7 @@ from typing import Any
 from ...core.exceptions import StepError
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
+from ..billing import usage_on_error
 from .base import BatchRequest, BatchResult, LLMAPIError, LLMResponse, is_json, replaces_tools
 
 logger = logging.getLogger(__name__)
@@ -319,82 +320,86 @@ class AnthropicClient:
 
         response = await _send()
         responses = [response]
-        # pause_turn: the server-side search loop hit its per-request iteration
-        # limit.  Resume it by resending the request with the paused assistant
-        # content appended (every paused response, in order: a continuation
-        # holds only new content).  The tools stay the same, as the API needs.
-        base_messages = kwargs["messages"]
-        paused: list[Any] = []
-        while (
-            getattr(response, "stop_reason", None) == "pause_turn"
-            and len(responses) <= self.max_pause_continuations
-        ):
-            paused.extend(response.content)
-            kwargs["messages"] = [*base_messages, {"role": "assistant", "content": list(paused)}]
-            response = await _send()
-            responses.append(response)
+        with usage_on_error(lambda: _sum_usage(responses, model)):
+            # pause_turn: the server-side search loop hit its per-request iteration
+            # limit.  Resume it by resending the request with the paused assistant
+            # content appended (every paused response, in order: a continuation
+            # holds only new content).  The tools stay the same, as the API needs.
+            base_messages = kwargs["messages"]
+            paused: list[Any] = []
+            while (
+                getattr(response, "stop_reason", None) == "pause_turn"
+                and len(responses) <= self.max_pause_continuations
+            ):
+                paused.extend(response.content)
+                kwargs["messages"] = [
+                    *base_messages,
+                    {"role": "assistant", "content": list(paused)},
+                ]
+                response = await _send()
+                responses.append(response)
 
-        # Extract text from potentially multi-block response.  Strict output
-        # parses the final response alone: text in a paused response comes
-        # before a search, so it is narration, not the answer.  Free text keeps
-        # all of it, as it does across the blocks of one response.
-        content = (
-            _extract_text(response)
-            if response_format
-            else "".join(_extract_text(r) for r in responses)
-        )
-
-        # Output cut off at max_tokens: the JSON is incomplete, and LLMStep's
-        # parse retry would resend the identical request (every attachment
-        # included) only to be cut off again.  Fail the row once, loudly.
-        stop_reason = getattr(response, "stop_reason", None)
-        if stop_reason == "max_tokens" and not response_format:
-            # Free text (e.g. a web_search() step): keep what came back.
-            logger.warning(
-                "Anthropic response for model '%s' was cut off at max_tokens=%s.",
-                model,
-                max_tokens,
-            )
-        elif stop_reason == "max_tokens" and not is_json(content):
-            raise LLMAPIError(
-                f"Anthropic response for model '{model}' was truncated at "
-                f"max_tokens={max_tokens}; the JSON is incomplete. Raise the "
-                f"step's max_tokens (above ~21,000 also pass "
-                f"AnthropicClient(timeout=...)).",
-                retryable=False,
+            # Extract text from potentially multi-block response.  Strict output
+            # parses the final response alone: text in a paused response comes
+            # before a search, so it is narration, not the answer.  Free text keeps
+            # all of it, as it does across the blocks of one response.
+            content = (
+                _extract_text(response)
+                if response_format
+                else "".join(_extract_text(r) for r in responses)
             )
 
-        if stop_reason == "pause_turn":
-            # Still paused after every continuation accrue was allowed to send.
-            if response_format and not is_json(content):
+            # Output cut off at max_tokens: the JSON is incomplete, and LLMStep's
+            # parse retry would resend the identical request (every attachment
+            # included) only to be cut off again.  Fail the row once, loudly.
+            stop_reason = getattr(response, "stop_reason", None)
+            if stop_reason == "max_tokens" and not response_format:
+                # Free text (e.g. a web_search() step): keep what came back.
+                logger.warning(
+                    "Anthropic response for model '%s' was cut off at max_tokens=%s.",
+                    model,
+                    max_tokens,
+                )
+            elif stop_reason == "max_tokens" and not is_json(content):
                 raise LLMAPIError(
-                    f"Anthropic search turn for model '{model}' was still paused after "
-                    f"{len(responses) - 1} continuations, with no JSON answer yet. Lower "
-                    f"max_searches, or raise AnthropicClient(max_pause_continuations=...).",
+                    f"Anthropic response for model '{model}' was truncated at "
+                    f"max_tokens={max_tokens}; the JSON is incomplete. Raise the "
+                    f"step's max_tokens (above ~21,000 also pass "
+                    f"AnthropicClient(timeout=...)).",
                     retryable=False,
                 )
-            logger.warning(
-                "Anthropic search turn for model '%s' was still paused after %d "
-                "continuations; the answer may be incomplete. Lower max_searches or "
-                "raise AnthropicClient(max_pause_continuations=...).",
-                model,
-                len(responses) - 1,
+
+            if stop_reason == "pause_turn":
+                # Still paused after every continuation accrue was allowed to send.
+                if response_format and not is_json(content):
+                    raise LLMAPIError(
+                        f"Anthropic search turn for model '{model}' was still paused after "
+                        f"{len(responses) - 1} continuations, with no JSON answer yet. Lower "
+                        f"max_searches, or raise AnthropicClient(max_pause_continuations=...).",
+                        retryable=False,
+                    )
+                logger.warning(
+                    "Anthropic search turn for model '%s' was still paused after %d "
+                    "continuations; the answer may be incomplete. Lower max_searches or "
+                    "raise AnthropicClient(max_pause_continuations=...).",
+                    model,
+                    len(responses) - 1,
+                )
+
+            # Extract citations from web_search_result_location blocks.  With
+            # strict output there are none, so fall back to the search results.
+            # A resumed turn takes them from every response.
+            citations: list[Citation] = []
+            if anthropic_tools:
+                blocks = [block for r in responses for block in r.content]
+                citations = _extract_citations(blocks) or _extract_search_results(blocks)
+
+            result = LLMResponse(
+                content=content, usage=_sum_usage(responses, model), citations=citations
             )
-
-        # Extract citations from web_search_result_location blocks.  With
-        # strict output there are none, so fall back to the search results.
-        # A resumed turn takes them from every response.
-        citations: list[Citation] = []
-        if anthropic_tools:
-            blocks = [block for r in responses for block in r.content]
-            citations = _extract_citations(blocks) or _extract_search_results(blocks)
-
-        result = LLMResponse(
-            content=content, usage=_sum_usage(responses, model), citations=citations
-        )
-        if anthropic_tools and not replaces_tools(provider_kwargs):
-            result._searched = bool(citations) or _search_ran(responses)
-        return result
+            if anthropic_tools and not replaces_tools(provider_kwargs):
+                result._searched = bool(citations) or _search_ran(responses)
+            return result
 
     # -- Batch API ---------------------------------------------------------
 
