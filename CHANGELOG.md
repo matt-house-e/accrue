@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-11-29
+
+The skill is renamed `accrue-data-enrichment` so skill search can find it, and it moves to `plugins/accrue/` so it can be listed in the Claude plugin directory. No library code changes.
+
 ### Behaviour changes
 - The skill is renamed from `accrue` to `accrue-data-enrichment`, so `npx skills add matt-house-e/accrue --skill accrue` no longer finds it: use `--skill accrue-data-enrichment`. In Claude Code the command is `/accrue-data-enrichment`. The plugin and the Python package are still called `accrue`. (#254)
 

@@ -1,7 +1,7 @@
 {
   "name": "accrue",
   "displayName": "Accrue",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Build and run accrue enrichment pipelines from a description of the job: design the fields, estimate the cost, try a few rows, then run the rest.",
   "author": {
     "name": "matt-house-e",
