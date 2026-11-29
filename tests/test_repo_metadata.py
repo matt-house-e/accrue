@@ -11,6 +11,7 @@ a release tag, so the two checks agree by construction.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -21,6 +22,7 @@ import accrue
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
+PLUGIN_MANIFEST = REPO_ROOT / ".claude-plugin" / "plugin.json"
 
 _VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"', re.MULTILINE)
 
@@ -47,6 +49,21 @@ def test_version_matches_package() -> None:
         f"pyproject.toml says {_pyproject_version()!r} but "
         f"accrue.__version__ is {accrue.__version__!r}. Both must be bumped "
         "together — see the release skill."
+    )
+
+
+@pytest.mark.skipif(not PLUGIN_MANIFEST.exists(), reason="not running from a source checkout")
+def test_plugin_manifest_version_matches_package() -> None:
+    """The plugin manifest carries a third copy of the version.
+
+    The Claude plugin directory reads ``version`` from
+    ``.claude-plugin/plugin.json`` to tell one release of the skill from the
+    next, so it is bumped with the package in the release flow.
+    """
+    manifest = json.loads(PLUGIN_MANIFEST.read_text(encoding="utf-8"))
+    assert manifest["version"] == accrue.__version__, (
+        f".claude-plugin/plugin.json says {manifest['version']!r} but "
+        f"accrue.__version__ is {accrue.__version__!r}. See the release skill."
     )
 
 
