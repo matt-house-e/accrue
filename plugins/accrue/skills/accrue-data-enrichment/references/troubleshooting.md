@@ -34,9 +34,9 @@ For a sandbox VM, a corporate proxy or a mounted filesystem.
   curl -s -o /dev/null -w "%{http_code}" https://api.anthropic.com/   # 403 = blocked
   curl -s -o /dev/null -w "%{http_code}" https://api.openai.com/
   ```
-- **A proxy that re-signs HTTPS** (a `ca-bundle.pem` in the project). Pass a custom HTTP client, and pass `api_key` explicitly with it. Don't use `verify=False`. Current provider SDKs use `httpx2`, older ones `httpx`; `help(anthropic.AsyncAnthropic)` shows which.
+- **A proxy that re-signs HTTPS** (a `ca-bundle.pem` in the project). Pass a custom HTTP client, and pass `api_key` explicitly with it, read from the environment. Don't use `verify=False`. Current provider SDKs use `httpx2`, older ones `httpx`; `help(anthropic.AsyncAnthropic)` shows which.
   ```python
-  import os, ssl
+  import ssl
   try:
       import httpx2 as httpx   # current SDKs
   except ImportError:
@@ -46,7 +46,7 @@ For a sandbox VM, a corporate proxy or a mounted filesystem.
 
   ssl_ctx = ssl.create_default_context(cafile="ca-bundle.pem")
   client = AnthropicClient(
-      api_key=os.environ["ANTHROPIC_API_KEY"],
+      api_key=key,             # your provider key, read from the environment, never pasted in
       http_client=httpx.AsyncClient(verify=ssl_ctx),
   )
   LLMStep("enrich", fields={...}, model="claude-sonnet-5-5", client=client)
