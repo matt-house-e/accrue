@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behaviour changes
+- The skill is renamed from `accrue` to `accrue-data-enrichment`, so `npx skills add matt-house-e/accrue --skill accrue` no longer finds it: use `--skill accrue-data-enrichment`. In Claude Code the command is `/accrue-data-enrichment`. The plugin and the Python package are still called `accrue`. (#254)
+
+### Changed
+- The skill has a description that says what it does, so skill search can find it. (#254)
+- The skill and its plugin manifest live in `plugins/accrue/`, the layout the Claude plugin directory accepts. Links to the old `.claude/skills/accrue/` path no longer resolve. (#254)
+
 ## [1.9.0] - 2026-11-29
 
 PDF attachments work on OpenAI and Gemini as well as Anthropic, and the prompt is easier to control: `outside_knowledge=False` tells a step to answer only from what it is given, the default wording no longer pushes the model to fill gaps, and a new guide shows the prompt in full. Steps using the generated prompt re-run once after upgrading, and reported costs now include attempts that were billed but not used.

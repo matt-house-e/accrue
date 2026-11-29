@@ -39,17 +39,17 @@ result = pipeline.run(listings_df, confirm=True)  # DataFrame in, DataFrame out
 print(result.data.head())
 ```
 
-On 5,000 supplier listings like these, `plan()` measured 5 rows and estimated about 3.1M input and 310K output tokens. On the default model, `gpt-6-luna`, that's about 50 cents, or about 25 cents with `batch=True`. It's an estimate, not a quote ([prices](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md)).
+On 5,000 supplier listings like these, `plan()` measured 5 rows and estimated about 3.1M input and 310K output tokens. On the default model, `gpt-6-luna`, that's about 50 cents, or about 25 cents with `batch=True`. It's an estimate, not a quote ([prices](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/providers.md)).
 
 <p align="center">
   <a href="#watch-it-run"><img src="https://raw.githubusercontent.com/matt-house-e/accrue/main/docs/assets/watch-overview.png" alt="Accrue Watch, Overview tab: a live 5,000-row enrichment run with its pipeline steps, models, produced fields, and cost" width="100%"></a>
   <br><sub>A 5,000-row run in <a href="#watch-it-run"><b>Accrue Watch</b></a>: every step, model, field and dollar, read live from the run log.</sub>
 </p>
 
-Using Claude Code or another coding agent? The [`/accrue` skill](#using-it-with-claude-code-and-other-agents) builds this for you from a sentence:
+Using Claude Code or another coding agent? The [`/accrue-data-enrichment` skill](#using-it-with-claude-code-and-other-agents) builds this for you from a sentence:
 
 ```
-> /accrue I have 5,000 supplier listings in listings.csv. Pull out category, unit price,
+> /accrue-data-enrichment I have 5,000 supplier listings in listings.csv. Pull out category, unit price,
   warranty and fire rating. Try it on 5 rows and show me the cost, then run the rest.
 ```
 
@@ -84,16 +84,16 @@ That covers OpenRouter (one key for hundreds of models), Ollama, vLLM, Groq, Tog
 
 ## Using it with Claude Code and other agents
 
-Accrue has a `/accrue` skill for [Claude Code](https://claude.ai/claude-code). Describe the job and it designs the fields, tries them on a few rows, estimates the cost and writes the script for you to review and run. Install it in the project you're working in:
+Accrue has a `/accrue-data-enrichment` skill for [Claude Code](https://claude.ai/claude-code). Describe the job and it designs the fields, tries them on a few rows, estimates the cost and writes the script for you to review and run. Install it in the project you're working in:
 
 ```
 /plugin install accrue --marketplace matt-house-e/accrue
 ```
 
-For other agents, or without the plugin: `npx skills add matt-house-e/accrue --skill accrue`.
+For other agents, or without the plugin: `npx skills add matt-house-e/accrue --skill accrue-data-enrichment`.
 
 ```
-> /accrue
+> /accrue-data-enrichment
 > I have 500 companies in accounts.csv, I need to qualify them for ICP fit.
   Try it on 5 rows first and show me the results.
 ```
@@ -249,14 +249,14 @@ Add `--pipeline module:attr` to retry failed rows from the dashboard with one cl
 
 ## How big a job?
 
-Accrue is built for **100 to 50,000 rows**: too many to do by hand or one call at a time, too few to need big-data infrastructure. Cost depends mostly on the model and how much text each row carries, so run `pipeline.plan()` on your own data for a real estimate, and price it from the [model and price table](https://github.com/matt-house-e/accrue/blob/main/.claude/skills/accrue/references/providers.md). `batch=True` halves the API cost, and cached steps re-run in seconds.
+Accrue is built for **100 to 50,000 rows**: too many to do by hand or one call at a time, too few to need big-data infrastructure. Cost depends mostly on the model and how much text each row carries, so run `pipeline.plan()` on your own data for a real estimate, and price it from the [model and price table](https://github.com/matt-house-e/accrue/blob/main/plugins/accrue/skills/accrue-data-enrichment/references/providers.md). `batch=True` halves the API cost, and cached steps re-run in seconds.
 
 ## Documentation
 
 | Section | Description |
 |---------|-------------|
 | [Getting Started](docs/getting-started/quickstart.md) | Installation, first pipeline, core concepts |
-| [The accrue skill](docs/getting-started/claude-code-skill.md) | Installing the skill and building pipelines with `/accrue` |
+| [The accrue skill](docs/getting-started/claude-code-skill.md) | Installing the skill and building pipelines with `/accrue-data-enrichment` |
 | [Guides](docs/guides/) | Field specs, providers, caching, batch API, web search, attachments, hooks, run logs, errors, configuration |
 | [Cookbook](docs/cookbook/) | End-to-end examples: [company enrichment](docs/cookbook/company-enrichment.md), [lead scoring](docs/cookbook/lead-scoring.md), [content analysis](docs/cookbook/content-analysis.md), [batch processing](docs/cookbook/batch-processing.md) |
 | [API Reference](docs/reference/api.md) | Every public export |
