@@ -18,13 +18,14 @@ A release is an ordinary PR. Nothing is pushed to `main` directly. Publishing to
 - Read `CHANGELOG.md`'s `[Unreleased]` section. It is the release notes, written as each PR merged. If it is empty, **stop**: there is nothing to release. If a merged PR since the last tag is missing from it (`git log v<previous>..origin/main --oneline`), add the entry in the same style before going on.
 - Pick the bump from `[Unreleased]`: anything under a **Behaviour change** note or a removal means at least a minor bump before 2.0.
 
-## 2. Bump the version (three places)
+## 2. Bump the version (four places)
 
 - `pyproject.toml`: `version = "$ARGUMENTS"`. This is what `publish.yml` checks.
 - `accrue/__init__.py`: `__version__ = "$ARGUMENTS"`.
+- `.claude-plugin/plugin.json`: `"version": "$ARGUMENTS"`. The Claude plugin directory reads it to see a new release.
 - `uv.lock`: run `uv lock`, which updates only accrue's own version entry. Check `git diff uv.lock` is that one line; if other packages moved, revert and investigate.
 
-`tests/test_repo_metadata.py` fails if `pyproject.toml` and `__version__` disagree, or if `CHANGELOG.md` has no section for the version.
+`tests/test_repo_metadata.py` fails if `pyproject.toml`, `__version__` and the plugin manifest disagree, or if `CHANGELOG.md` has no section for the version.
 
 ## 3. Promote the CHANGELOG
 
@@ -53,7 +54,7 @@ python -m build
 ## 6. Open the release PR
 
 ```bash
-git add pyproject.toml accrue/__init__.py uv.lock CHANGELOG.md tests/fixtures/run_small.jsonl
+git add pyproject.toml accrue/__init__.py .claude-plugin/plugin.json uv.lock CHANGELOG.md tests/fixtures/run_small.jsonl
 git commit -m "release: $ARGUMENTS"
 git push -u origin release/$ARGUMENTS
 gh pr create --title "release: $ARGUMENTS" --body "..."
