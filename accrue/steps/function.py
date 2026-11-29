@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from ..core.exceptions import PipelineError
 from .base import StepContext, StepResult
+from .billing import collect_billed
 
 
 class FunctionStep:
@@ -82,11 +83,14 @@ class FunctionStep:
         event loop.  The returned dict is filtered to only include keys
         listed in ``self.fields``.
         """
-        if self._is_async:
-            raw = await self.fn(ctx)
-        else:
-            loop = asyncio.get_running_loop()
-            raw = await loop.run_in_executor(None, self.fn, ctx)
+        # Reports no usage, so not for an LLMStep the callable runs either: a failed
+        # row would report tokens that a successful one does not.
+        with collect_billed():
+            if self._is_async:
+                raw = await self.fn(ctx)
+            else:
+                loop = asyncio.get_running_loop()
+                raw = await loop.run_in_executor(None, self.fn, ctx)
 
         # Filter to declared fields only
         values = {k: v for k, v in raw.items() if k in self.fields}

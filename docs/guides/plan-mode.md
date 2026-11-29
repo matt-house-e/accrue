@@ -75,8 +75,9 @@ treat it as a guardrail against surprises, not an invoice.
 
 ### When sample rows fail
 
-Failed rows record no tokens, so the estimate uses only the rows that
-succeeded. If some sample rows fail for a step, `summary()` says how many.
+A failed row counts in the estimate if the provider billed it. One with no
+reported tokens, such as a rejected request, is left out. If some sample rows
+fail for a step, `summary()` says how many.
 
 If every sample row fails for an LLM step, there is nothing to extrapolate
 from. A missing API key does this. The step is listed in

@@ -253,12 +253,12 @@ class TestCost:
         result = _run(api, tmp_path)
         assert _tokens(result.cost.steps["s"]) == _expected(api, batch=2, realtime=0)
 
-    def test_batch_attempt_counts_when_the_fallback_fails_too(self, provider, tmp_path):
+    def test_both_attempts_count_when_the_fallback_fails_too(self, provider, tmp_path):
         api = provider([CUT_OFF, CUT_OFF], realtime=CUT_OFF)
         result = _run(api, tmp_path)
         assert len(result.errors) == 2
         usage = result.cost.steps["s"]
-        assert _tokens(usage) == _expected(api, batch=2, realtime=0)
+        assert _tokens(usage) == _expected(api, batch=2, realtime=2)
         assert usage.rows_processed == 0
 
     def test_failed_cache_write_counts_both_attempts(self, provider, tmp_path, monkeypatch):
@@ -312,7 +312,8 @@ class TestCost:
         api.batch = [GOOD, CUT_OFF]  # row-0 is cached, so not sent
         est = plan(ROWS, 5).estimated_cost.steps["s"]
         # Only the failed row spent anything, so it alone sets the cost per row.
-        assert _tokens(est) == {k: 10 * v for k, v in api.BATCH.items()}
+        once = _expected(api, batch=1, realtime=1)
+        assert _tokens(est) == {k: 10 * v for k, v in once.items()}
 
     def test_plan_has_no_estimate_when_every_sample_row_fails(self, provider, tmp_path):
         api = provider([CUT_OFF, CUT_OFF], realtime=CUT_OFF)
@@ -322,7 +323,7 @@ class TestCost:
         plan = Pipeline([step]).plan(ROWS * 50, sample_size=2, config=_config(tmp_path))
         assert plan.unestimated_steps == ["s"]
         assert plan.estimated_cost.total_tokens == 0
-        assert _tokens(plan.sample_cost.steps["s"]) == _expected(api, batch=2, realtime=0)
+        assert _tokens(plan.sample_cost.steps["s"]) == _expected(api, batch=2, realtime=2)
 
     def test_run_log_and_merge_runs(self, provider, tmp_path):
         api = provider([CUT_OFF, GOOD])

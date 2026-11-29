@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 from ...core.exceptions import StepError
 from ...schemas.base import UsageInfo
 from ...schemas.grounding import Citation
+from ..billing import usage_on_error
 from .base import (
     BatchRequest,
     BatchResult,
@@ -243,56 +244,47 @@ class OpenAIClient:
                 is_rate_limit=(exc_status == 429),
             ) from exc
 
-        # Extract content
-        content = response.output_text or ""
-        if getattr(response, "status", None) == "incomplete":
-            details = getattr(response, "incomplete_details", None)
-            logger.warning(
-                "OpenAI response for model '%s' is incomplete (%s); raise max_tokens "
-                "if it was cut off.",
-                model,
-                getattr(details, "reason", None) or "no reason given",
+        with usage_on_error(lambda: _responses_usage(response, model)):
+            # Extract content
+            content = response.output_text or ""
+            if getattr(response, "status", None) == "incomplete":
+                details = getattr(response, "incomplete_details", None)
+                logger.warning(
+                    "OpenAI response for model '%s' is incomplete (%s); raise max_tokens "
+                    "if it was cut off.",
+                    model,
+                    getattr(details, "reason", None) or "no reason given",
+                )
+
+            # Output cut off at max_output_tokens with a structured response.
+            # Reasoning models (gpt-5.x and later, including the gpt-6-luna
+            # default) spend part of the budget on reasoning, so a low max_tokens
+            # can leave no room for the JSON.  LLMStep's parse retry would resend
+            # the identical request only to be cut off again, so fail the row
+            # once with the fix in the message.  Free text (a web_search() step)
+            # keeps what came back, with the warning above.
+            if response_format and _truncated_at_max_tokens(response) and not is_json(content):
+                raise LLMAPIError(
+                    f"OpenAI response for model '{model}' was truncated at "
+                    f"max_tokens={max_tokens}; the JSON is incomplete. Raise the "
+                    f"step's max_tokens, or lower reasoning effort with "
+                    f"provider_kwargs={{'reasoning': {{'effort': 'low'}}}}.",
+                    retryable=False,
+                )
+
+            # Extract citations from url_citation annotations, else the URLs the
+            # searches consulted
+            citations = _extract_citations(response) or _extract_search_sources(response)
+
+            result = LLMResponse(
+                content=content, usage=_responses_usage(response, model), citations=citations
             )
-
-        # Output cut off at max_output_tokens with a structured response.
-        # Reasoning models (gpt-5.x and later, including the gpt-6-luna
-        # default) spend part of the budget on reasoning, so a low max_tokens
-        # can leave no room for the JSON.  LLMStep's parse retry would resend
-        # the identical request only to be cut off again, so fail the row
-        # once with the fix in the message.  Free text (a web_search() step)
-        # keeps what came back, with the warning above.
-        if response_format and _truncated_at_max_tokens(response) and not is_json(content):
-            raise LLMAPIError(
-                f"OpenAI response for model '{model}' was truncated at "
-                f"max_tokens={max_tokens}; the JSON is incomplete. Raise the "
-                f"step's max_tokens, or lower reasoning effort with "
-                f"provider_kwargs={{'reasoning': {{'effort': 'low'}}}}.",
-                retryable=False,
-            )
-
-        # Extract citations from url_citation annotations, else the URLs the
-        # searches consulted
-        citations = _extract_citations(response) or _extract_search_sources(response)
-
-        # Extract usage
-        usage = None
-        if response.usage:
-            u = response.usage
-            usage = _usage(
-                input_tokens=u.input_tokens,
-                output_tokens=u.output_tokens,
-                total_tokens=u.total_tokens,
-                input_details=getattr(u, "input_tokens_details", None),
-                model=model,
-            )
-
-        result = LLMResponse(content=content, usage=usage, citations=citations)
-        if tools and not replaces_tools(provider_kwargs):
-            result._searched = True if citations else _search_ran(response)
-            # A gateway's Responses API may search without reporting the call.
-            if not result._searched and _env_gateway():
-                result._searched = None
-        return result
+            if tools and not replaces_tools(provider_kwargs):
+                result._searched = True if citations else _search_ran(response)
+                # A gateway's Responses API may search without reporting the call.
+                if not result._searched and _env_gateway():
+                    result._searched = None
+            return result
 
     # -- Chat Completions API (base_url providers) ------------------------
 
@@ -344,19 +336,9 @@ class OpenAIClient:
                 is_rate_limit=(exc_status == 429),
             ) from exc
 
-        content = response.choices[0].message.content or ""
-        usage = None
-        if response.usage:
-            u = response.usage
-            usage = _usage(
-                input_tokens=u.prompt_tokens,
-                output_tokens=u.completion_tokens,
-                total_tokens=u.total_tokens,
-                input_details=getattr(u, "prompt_tokens_details", None),
-                model=model,
-            )
-
-        return LLMResponse(content=content, usage=usage)
+        with usage_on_error(lambda: _chat_usage(response, model)):
+            content = response.choices[0].message.content or ""
+            return LLMResponse(content=content, usage=_chat_usage(response, model))
 
     # -- Batch API ---------------------------------------------------------
 
@@ -779,6 +761,34 @@ def _detail(details: Any, name: str) -> int:
         return 0
     value = details.get(name) if isinstance(details, dict) else getattr(details, name, None)
     return value if isinstance(value, int) else 0
+
+
+def _responses_usage(response: Any, model: str) -> UsageInfo | None:
+    """Token usage of a Responses API *response*, or ``None`` if it has none."""
+    u = response.usage
+    if not u:
+        return None
+    return _usage(
+        input_tokens=u.input_tokens,
+        output_tokens=u.output_tokens,
+        total_tokens=u.total_tokens,
+        input_details=getattr(u, "input_tokens_details", None),
+        model=model,
+    )
+
+
+def _chat_usage(response: Any, model: str) -> UsageInfo | None:
+    """Token usage of a Chat Completions *response*, or ``None`` if it has none."""
+    u = response.usage
+    if not u:
+        return None
+    return _usage(
+        input_tokens=u.prompt_tokens,
+        output_tokens=u.completion_tokens,
+        total_tokens=u.total_tokens,
+        input_details=getattr(u, "prompt_tokens_details", None),
+        model=model,
+    )
 
 
 def _usage(

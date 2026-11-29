@@ -77,7 +77,8 @@ class RowCompleteEvent:
 
     ``usage`` and ``elapsed_ms`` are additive (issue #128): populated on the
     realtime path when available, ``None`` otherwise (batch mode, skipped
-    rows, cache hits, steps that emit no usage — e.g. FunctionStep).
+    rows, cache hits, steps that emit no usage — e.g. FunctionStep).  ``usage``
+    adds up every billed attempt, also when the row ends in an error (#239).
     """
 
     step_name: str

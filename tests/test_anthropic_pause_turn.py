@@ -173,6 +173,26 @@ class TestResume:
         assert inner.messages.create.await_count == 1
         assert "still paused after 0 continuations" in caplog.text
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("retryable", [True, False])
+    async def test_failed_continuation_carries_what_was_billed(self, fake_anthropic, retryable):
+        error = fake_anthropic.APIError("boom")
+        error.status_code = 529 if retryable else 400
+        client, _ = _client(_paused("https://a.test"), _paused("https://b.test"), error)
+        with pytest.raises(LLMAPIError) as info:
+            await _complete(client)
+        assert info.value.retryable is retryable
+        usage = info.value._usage
+        assert (usage.prompt_tokens, usage.completion_tokens) == (200, 20)
+        assert (usage.cache_write_tokens, usage.total_tokens) == (100, 320)
+
+    @pytest.mark.asyncio
+    async def test_first_request_failing_carries_no_usage(self, fake_anthropic):
+        client, _ = _client(fake_anthropic.APIError("boom"))
+        with pytest.raises(LLMAPIError) as info:
+            await _complete(client)
+        assert not hasattr(info.value, "_usage")
+
     def test_default_cap_and_validation(self):
         assert AnthropicClient(api_key="k").max_pause_continuations == 5
         with pytest.raises(ValueError, match="max_pause_continuations"):
