@@ -19,6 +19,7 @@
 - **Rate-limit (429) errors.** Lower `max_workers` in `EnrichmentConfig`. Accrue retries with backoff, so a few are normal.
 - **Rows failing validation on a grounded Gemini step.** Grounding turns Google's strict schema off, so an off-list enum value fails after retries. Use a `web_search()` step feeding an ungrounded step.
 - **A second run is paid in full.** Cache entries expire after `cache_ttl` (default one hour). Set `cache_ttl=0` to keep them. Changing a step's prompt, fields, model or `provider_kwargs` also re-runs that step.
+- **"Schema is too complex" or "grammar is too large" from Anthropic.** The strict schema has a size limit. Use fewer nested objects and `Literal` enums: put a field's quote and page in one string and split it in code, and check the other enums in code after the run.
 - **A later step ignores context from an earlier one.** If the context is a `__` field written by an `LLMStep`, see the chain pattern in patterns.md.
 - **`run(confirm=True)` fails with no terminal.** It waits for typed input. Leave it off when an agent or a scheduler runs the script.
 - **`retry_failed()` raises `PipelineError`.** It needs `enable_checkpointing=True` on the original run, and the same data and config.
