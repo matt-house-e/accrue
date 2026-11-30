@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - The skill gives each row only its own documents, applies the user's rules in code, measures run-to-run noise before judging a prompt change, checks the source when a hand-checked row disagrees, and explains Anthropic's "schema is too complex" error. (#265)
+- With no API key set, the skill explains why one is needed, estimates the cost from the user's own data and says how to set one up. (#267)
 
 ## [1.9.1] - 2026-11-29
 
