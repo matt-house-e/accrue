@@ -196,7 +196,13 @@ def _error_text(err: RowError) -> str:
     return first_line[:200]
 
 
-def extrapolate_cost(sample_cost: CostSummary, total_rows: int) -> CostSummary:
+def extrapolate_cost(
+    sample_cost: CostSummary,
+    total_rows: int,
+    *,
+    max_workers: int | None = None,
+    shared_prefix_steps: frozenset[str] | set[str] = frozenset(),
+) -> CostSummary:
     """Extrapolate a capped sample's token usage to the full dataset.
 
     Per step, the per-row token cost is computed over the rows that actually
@@ -205,6 +211,11 @@ def extrapolate_cost(sample_cost: CostSummary, total_rows: int) -> CostSummary:
     estimate — plus failed rows that were billed, then scaled to ``total_rows``.
     A step whose sample rows were all cached (or which uses no tokens, e.g. a
     FunctionStep) contributes zero, since re-running cached rows is free.
+
+    Provider prompt-cache tokens are split differently for the steps in
+    *shared_prefix_steps* (their system prompt is the same on every row) when
+    *max_workers* is known; see :func:`_split_cache_tokens`.  Other steps scale
+    their cache writes and reads linearly, like every other token count.
     """
     est = CostSummary()
     for name, usage in sample_cost.steps.items():
@@ -219,12 +230,27 @@ def extrapolate_cost(sample_cost: CostSummary, total_rows: int) -> CostSummary:
             scaled = StepUsage(model=usage.model, rows_processed=total_rows)
         else:
             factor = total_rows / executed
+            total = round(usage.total_tokens * factor)
+            cache_write = round(usage.cache_write_tokens * factor)
+            cache_read = round(usage.cache_read_tokens * factor)
+            if (
+                name in shared_prefix_steps
+                and max_workers is not None
+                and usage.execution_mode != "batch"
+                and usage.cache_write_tokens > 0
+            ):
+                linear = cache_write + cache_read
+                cache_write, cache_read = _split_cache_tokens(
+                    usage, executed, total_rows, max_workers
+                )
+                # total_tokens includes the cache tokens: swap the linear ones out.
+                total += cache_write + cache_read - linear
             scaled = StepUsage(
                 prompt_tokens=round(usage.prompt_tokens * factor),
                 completion_tokens=round(usage.completion_tokens * factor),
-                cache_write_tokens=round(usage.cache_write_tokens * factor),
-                cache_read_tokens=round(usage.cache_read_tokens * factor),
-                total_tokens=round(usage.total_tokens * factor),
+                cache_write_tokens=cache_write,
+                cache_read_tokens=cache_read,
+                total_tokens=total,
                 rows_processed=total_rows,
                 cache_misses=total_rows,
                 model=usage.model,
@@ -236,6 +262,33 @@ def extrapolate_cost(sample_cost: CostSummary, total_rows: int) -> CostSummary:
         est.total_cache_read_tokens += scaled.cache_read_tokens
         est.total_tokens += scaled.total_tokens
     return est
+
+
+def _split_cache_tokens(
+    usage: StepUsage, executed: int, total_rows: int, max_workers: int
+) -> tuple[int, int]:
+    """Estimate a full run's cache writes and reads for a shared system prompt.
+
+    A provider writes the cache when a call finds no entry and reads it after
+    that.  Calls that start together, before any has returned, all write.  So
+    the first wave of ``max_workers`` rows is counted as writes, and the rest
+    as reads.  The sample shows how often writes recur after its own first wave
+    (an entry expired, say); that share of the remaining rows is counted as
+    writes too.  When every sample row after the first wave wrote, this comes
+    to a write on every row, the same as scaling linearly.
+
+    Each row is taken to pass the same number of tokens through the cache: the
+    sample's writes plus reads over its executed rows.
+    """
+    per_row = (usage.cache_write_tokens + usage.cache_read_tokens) / executed
+    sample_writers = usage.cache_write_tokens / per_row
+    sample_wave = min(executed, max_workers)
+    later = executed - sample_wave
+    recur = max(0.0, sample_writers - sample_wave) / later if later else 0.0
+    full_wave = min(total_rows, max_workers)
+    writers = min(total_rows, full_wave + recur * (total_rows - full_wave))
+    cache_write = round(writers * per_row)
+    return cache_write, round(total_rows * per_row) - cache_write
 
 
 def _schema_fields(response_format: dict[str, Any]) -> list[str]:

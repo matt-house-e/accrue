@@ -109,6 +109,136 @@ class TestExtrapolateCost:
         assert est.total_tokens == 0
 
 
+def _cached_sample(rows: int, write: int, read: int, **usage: Any) -> CostSummary:
+    """A one-step sample whose rows sent 100 uncached input tokens each."""
+    sample = CostSummary()
+    sample.steps["s"] = StepUsage(
+        prompt_tokens=100 * rows,
+        completion_tokens=10 * rows,
+        total_tokens=110 * rows + write + read,
+        cache_write_tokens=write,
+        cache_read_tokens=read,
+        rows_processed=rows,
+        cache_misses=rows,
+        **usage,
+    )
+    return sample
+
+
+class TestExtrapolateProviderCache:
+    """Cache writes on a shared system prompt happen once per wave, not per row."""
+
+    def test_one_write_then_reads(self):
+        # Sample of 5, one at a time: the first row wrote 1,000 tokens, four read them.
+        sample = _cached_sample(5, write=1000, read=4000)
+        est = extrapolate_cost(sample, 1000, max_workers=1, shared_prefix_steps={"s"})
+        assert est.total_cache_write_tokens == 1000
+        assert est.total_cache_read_tokens == 999_000
+        # Other token counts still scale with the rows.
+        assert est.total_prompt_tokens == 100_000
+        assert est.total_tokens == 110_000 + 1_000_000
+        # Scaled linearly, the writes would have been 200 rows' worth.
+        linear = extrapolate_cost(sample, 1000)
+        assert linear.total_cache_write_tokens == 200_000
+
+    def test_first_wave_counts_as_writes(self):
+        # Five rows started together and all wrote: the full run's first wave of
+        # ten will write too, and the rows after it read.
+        sample = _cached_sample(5, write=5000, read=0)
+        est = extrapolate_cost(sample, 1000, max_workers=10, shared_prefix_steps={"s"})
+        assert est.total_cache_write_tokens == 10_000
+        assert est.total_cache_read_tokens == 990_000
+
+    def test_wave_wider_than_dataset_writes_every_row(self):
+        sample = _cached_sample(3, write=3000, read=0)
+        est = extrapolate_cost(sample, 8, max_workers=10, shared_prefix_steps={"s"})
+        assert est.total_cache_write_tokens == 8000
+        assert est.total_cache_read_tokens == 0
+
+    def test_writes_after_the_first_wave_recur(self):
+        # Every row after the first wave still wrote: nothing to save, so the
+        # estimate is the same as scaling linearly.
+        sample = _cached_sample(5, write=5000, read=0)
+        est = extrapolate_cost(sample, 1000, max_workers=1, shared_prefix_steps={"s"})
+        assert est.total_cache_write_tokens == 1_000_000
+        assert est.total_cache_read_tokens == 0
+
+    def test_some_writes_after_the_first_wave(self):
+        # One write in the first wave, then one of the four later rows wrote
+        # again: a quarter of the remaining rows are counted as writes.
+        sample = _cached_sample(5, write=2000, read=3000)
+        est = extrapolate_cost(sample, 1001, max_workers=1, shared_prefix_steps={"s"})
+        assert est.total_cache_write_tokens == 1000 + 250_000
+        assert est.total_cache_read_tokens == 1_001_000 - 251_000
+
+    def test_step_without_shared_prefix_scales_linearly(self):
+        sample = _cached_sample(5, write=1000, read=4000)
+        est = extrapolate_cost(sample, 1000, max_workers=1, shared_prefix_steps=set())
+        assert est.total_cache_write_tokens == 200_000
+        assert est.total_cache_read_tokens == 800_000
+
+    def test_batch_step_scales_linearly(self):
+        sample = _cached_sample(5, write=1000, read=4000, execution_mode="batch")
+        est = extrapolate_cost(sample, 1000, max_workers=1, shared_prefix_steps={"s"})
+        assert est.total_cache_write_tokens == 200_000
+
+
+def _cache_client(write: int, read: int):
+    """A client whose first call writes the cache and later calls read it."""
+    calls = 0
+
+    async def complete(**kwargs):
+        nonlocal calls
+        calls += 1
+        first = calls == 1
+        return LLMResponse(
+            content='{"x": "y"}',
+            usage=UsageInfo(
+                prompt_tokens=10,
+                completion_tokens=5,
+                total_tokens=15 + (write if first else read),
+                cache_write_tokens=write if first else 0,
+                cache_read_tokens=0 if first else read,
+                model="claude-haiku-5-5",
+            ),
+        )
+
+    client = AsyncMock()
+    client.complete = AsyncMock(side_effect=complete)
+    return client
+
+
+class _RowInSystem(LLMStep):
+    """Puts row data in the system prompt, which breaks the shared cache."""
+
+    def _build_prompt(self, ctx):
+        parts = super()._build_prompt(ctx)
+        return type(parts)(system=f"{parts.system}\n{ctx.row}", user=parts.user)
+
+
+class TestPlanProviderCache:
+    def test_one_off_write_on_shared_prompt(self, tmp_path):
+        data = [{"company": f"c{i}"} for i in range(1000)]
+        step = LLMStep(
+            name="enrich", fields={"x": "do"}, client=_cache_client(write=2000, read=2000)
+        )
+        config = EnrichmentConfig(cache_dir=str(tmp_path / "cache"), max_workers=1)
+        plan = Pipeline([step]).plan(data, sample_size=5, config=config)
+        assert plan.sample_cost.total_cache_write_tokens == 2000
+        assert plan.sample_cost.total_cache_read_tokens == 8000
+        assert plan.estimated_cost.total_cache_write_tokens == 2000
+        assert plan.estimated_cost.total_cache_read_tokens == 999 * 2000
+
+    def test_row_data_in_system_prompt_scales_linearly(self, tmp_path):
+        data = [{"company": f"c{i}"} for i in range(1000)]
+        step = _RowInSystem(
+            name="enrich", fields={"x": "do"}, client=_cache_client(write=2000, read=2000)
+        )
+        config = EnrichmentConfig(cache_dir=str(tmp_path / "cache"), max_workers=1)
+        plan = Pipeline([step]).plan(data, sample_size=5, config=config)
+        assert plan.estimated_cost.total_cache_write_tokens == 200 * 2000
+
+
 # -- sample selection + structure ----------------------------------------
 
 

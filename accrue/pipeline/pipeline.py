@@ -624,11 +624,20 @@ class Pipeline:
 
         # Introspect each step's resolved prompt + schema (off the first row).
         first_row = sample_rows[0] if sample_rows else {}
+        # Rows to check the system prompt over: the sample, and one more so a
+        # one-row sample is still compared with something.
+        prompt_rows = all_rows[: max(n, 2)]
+        shared_prefix_steps: set[str] = set()
         step_plans: list[StepPlan] = []
         for name in self.step_names:
             step = self._step_map[name]
             depends_on = list(getattr(step, "depends_on", []) or [])
             if isinstance(step, LLMStep):
+                # A system prompt that is the same on every row shares one
+                # provider cache entry, so its cache writes are mostly one-off.
+                systems = {step.row_independent_system(dict(r)) for r in prompt_rows}
+                if len(systems) == 1:
+                    shared_prefix_steps.add(name)
                 ctx = StepContext(row=first_row, fields={}, prior_results={})
                 step_plans.append(
                     StepPlan(
@@ -666,7 +675,12 @@ class Pipeline:
             total_rows=total_rows,
             sample_size=n,
             sample_cost=sample_cost,
-            estimated_cost=extrapolate_cost(sample_cost, total_rows),
+            estimated_cost=extrapolate_cost(
+                sample_cost,
+                total_rows,
+                max_workers=(config or EnrichmentConfig()).max_workers,
+                shared_prefix_steps=shared_prefix_steps,
+            ),
         )
 
     def run(
