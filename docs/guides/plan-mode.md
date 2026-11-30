@@ -68,6 +68,17 @@ Crucially, it divides by the rows that actually called the API — cache misses
 deflate the estimate**, and re-planning an already-cached dataset doesn't
 invent phantom cost.
 
+Provider prompt-cache tokens are treated differently. A step's system prompt
+is the same on every row, so the provider writes it to its cache once and later
+rows read it. Rows that start together, before any has returned, all write, so
+the estimate counts a write for each row of the run's first wave
+(`max_workers` rows) and a read for every other row. If sample rows after the
+first wave wrote again, that share of the remaining rows is counted as writes
+too. Batch steps, and steps whose system prompt changes from row to row, scale
+their cache tokens like every other count. If a run pauses for longer than the
+provider keeps its cache, for example while waiting out rate limits, it writes
+again; the estimate cannot foresee that.
+
 Cost is reported in **tokens** (prompt / completion / total), matching how
 `result.summary()` and `result.report()` express cost throughout Accrue. On a
 fresh dataset the estimate lands within roughly ±20% of the actual full run;

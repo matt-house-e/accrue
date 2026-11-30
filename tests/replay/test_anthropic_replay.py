@@ -270,6 +270,33 @@ class TestPromptCaching:
             assert usage["cache_read_input_tokens"] == first["cache_creation_input_tokens"]
         assert_anthropic_usage(run, tape.responses)
 
+    def test_plan_counts_one_cache_write(self, cassette):
+        """``plan()`` on the caching recording: one write, then reads, at full size.
+
+        Replays the same three requests as ``test_caching``, as a plan sample of a
+        300-row dataset. The rows past the sample are never sent.
+        """
+        from accrue import EnrichmentConfig, Pipeline
+
+        header = (Path(__file__).parent / "fixtures" / "static_header.txt").read_text("utf-8")
+        extra = [{"company": f"Example {i} Ltd", "about": "Sells things."} for i in range(297)]
+        config = EnrichmentConfig(
+            max_workers=1,
+            enable_caching=False,
+            enable_progress_bar=False,
+            retry_base_delay=1.0 if MODE == "record" else 0.001,
+        )
+        step = facts("claude-haiku-5-5", system_prompt_header=header, provider_kwargs=NO_THINKING)
+        with cassette("anthropic/caching") as tape:
+            plan = Pipeline([step]).plan([dict(r) for r in ROWS] + extra, 3, config)
+
+        assert not plan.sample_errors
+        written = tape.responses[0]["usage"]["cache_creation_input_tokens"]
+        est = plan.estimated_cost.steps["facts"]
+        # A run of 300 rows one at a time writes the prefix once and reads it 299 times.
+        assert est.cache_write_tokens == written
+        assert est.cache_read_tokens == 299 * written
+
 
 class TestPrompt:
     def test_outside_knowledge(self, cassette):

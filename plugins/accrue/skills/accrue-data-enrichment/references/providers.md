@@ -175,7 +175,7 @@ LLMStep("enrich", fields={...}, batch=True)
 
 ## Cost estimation
 
-Use `pipeline.plan(data, sample_size=3, config=config)`. It runs the sample rows for real (a small, paid cost), then extrapolates the measured tokens to every row. It reports tokens per step in `plan.estimated_cost.steps`. `prompt_tokens` is only the uncached input: the cached system prompt is in `cache_write_tokens` and `cache_read_tokens`, which each provider charges at its own multiple of the input price. Price all four, using the table above for the per-token prices:
+Use `pipeline.plan(data, sample_size=3, config=config)`. It runs the sample rows for real (a small, paid cost), then extrapolates the measured tokens to every row. It reports tokens per step in `plan.estimated_cost.steps`. `prompt_tokens` is only the uncached input: the cached system prompt is in `cache_write_tokens` and `cache_read_tokens`, which each provider charges at its own multiple of the input price. The estimate counts a cache write only for the first `max_workers` rows, which start before the cache exists, and a read for the rest. Price all four, using the table above for the per-token prices:
 
 ```python
 # $/MTok input, $/MTok output, cache-write multiplier, cache-read multiplier.
