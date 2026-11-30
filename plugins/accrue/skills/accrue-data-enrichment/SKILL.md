@@ -117,6 +117,7 @@ Start with one step. Split only for a reason:
 - a cheap step can rule rows out before an expensive one (`run_if` / `skip_if`), which is usually the biggest saving available
 - fields need different models, or only some need web search
 - the fields are independent groups, which can run in parallel
+- a field's rule is likely to change (a threshold someone hasn't settled): in its own step, a change re-pays only that step
 
 A step skips any row where a step it depends on failed or was skipped, so nothing is paid for calls on missing inputs. Code for each shape, including documents, web search and batch, is in [patterns.md](references/patterns.md). Read it when the job needs more than one step.
 
@@ -125,7 +126,7 @@ A step skips any row where a step it depends on failed or was skipped, so nothin
 Read [providers.md](references/providers.md) before naming a model or quoting a price. It is the one place model names and prices are kept, and each row carries the date it was last checked. If that date is more than about two months old, or the user asks for a model that isn't listed, check the provider's pricing page (linked there) and say if you couldn't.
 
 - Start with the cheapest model that suits the job. Classification and extraction from short text rarely need more. Move up when the sample answers are wrong in ways a better prompt doesn't fix.
-- Most current models reason before answering, and those tokens are billed as output. For simple fields set the effort low; the exact setting for each provider is in providers.md.
+- Most current models reason before answering, and those tokens are billed as output. For simple fields (yes/no, a short list, a value copied from the text) set the effort low. Leave it at the default for a long list of categories or a judgement call, where low effort costs accuracy; if unsure, try both on the sample. The exact setting for each provider is in providers.md.
 - **Batch** (`batch=True`) halves the price and takes up to a day. Offer it when the job is large and nobody is waiting.
 - **Web search** (`grounding=True`) is for facts the row doesn't contain and the model may not know: recent news, small companies. It costs per search and is slower, so put it behind a gate where you can.
 - Caching is on by default: unchanged rows cost nothing on a re-run. Entries expire after an hour unless `cache_ttl` is raised (`0` keeps them), which is worth doing whenever the work will span more than a sitting.
