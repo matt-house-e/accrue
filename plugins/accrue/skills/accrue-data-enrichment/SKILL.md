@@ -148,6 +148,7 @@ for row_in, row_out in zip(plan.sample_rows, plan.sample_outputs):
 Then show the user two things: the sample answers beside their inputs, and the estimated cost in money.
 
 - `plan()` reports tokens. Convert them with the formula in [providers.md](references/providers.md#cost-estimation), give a rounded figure ("about £3"), and call it an estimate.
+- Five rows is a small sample when the model thinks: output tokens vary a lot between rows, so the estimate can miss in either direction. On a large job, sample about 20 rows, or give the estimate as a range.
 - It takes the first rows. If the file is sorted, or the first rows all look alike, run a varied handful through `pipeline.run()` first and look at those as well. They are cached, so they aren't paid for twice.
 - A gated step is costed as if every row passes. Scale it by the share you expect, and make sure at least one sample row passes the gate or its estimate is zero.
 - A step with `batch=True` submits a real batch and can take hours. Build the pipeline with `batch=False` for the trial, then switch it on and halve the estimate.

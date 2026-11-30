@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The default `max_tokens` is 16000, up from 4000, so a reasoning model has room to think and still write the JSON. Normal rows cost the same, because providers bill the tokens written; a runaway row can now write up to 16000 before it is stopped. Steps that leave `max_tokens` unset keep their cache entries. (#263)
 
 ### Changed
-- The skill keeps low effort for simple fields, and puts a field whose rule is likely to change in its own step. (#272)
+- The skill keeps low effort for simple fields, puts a field whose rule is likely to change in its own step, and samples more rows or gives a range when the model thinks. (#272)
 - The skill samples and costs every paid pass before its full run, even when a budget is agreed, and adds repeated runs only after one has been costed. (#268)
 - The skill gives each row only its own documents, applies the user's rules in code, measures run-to-run noise before judging a prompt change, checks the source when a hand-checked row disagrees, and explains Anthropic's "schema is too complex" error. (#265)
 - With no API key set, the skill explains why one is needed, estimates the cost from the user's own data and says how to set one up. (#267)
