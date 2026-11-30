@@ -135,6 +135,8 @@ Read [providers.md](references/providers.md) before naming a model or quoting a 
 
 `pipeline.plan(data, sample_size=5, config=config)` runs the first rows for real, then scales the measured tokens to the whole table. It is the trial and the estimate in one. It makes paid calls, so say so first.
 
+Sample before every full run, even when the user has already agreed a budget: a budget says how much may be spent, not that the estimate is right. If the job runs as separate passes (a cheap triage or selection pass, then the reading), sample and cost each pass before its full run, and do repeated runs for `merge_runs` only after the user has seen what one run costs.
+
 ```python
 plan = pipeline.plan(data, sample_size=5, config=config)
 print(plan.summary())                 # prompt, schema, sample outputs, token estimate
