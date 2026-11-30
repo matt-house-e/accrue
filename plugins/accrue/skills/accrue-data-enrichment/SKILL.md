@@ -117,6 +117,7 @@ Start with one step. Split only for a reason:
 - a cheap step can rule rows out before an expensive one (`run_if` / `skip_if`), which is usually the biggest saving available
 - fields need different models, or only some need web search
 - the fields are independent groups, which can run in parallel
+- a field's rule is likely to change (a threshold someone hasn't settled): in its own step, a change re-pays only that step
 
 A step skips any row where a step it depends on failed or was skipped, so nothing is paid for calls on missing inputs. Code for each shape, including documents, web search and batch, is in [patterns.md](references/patterns.md). Read it when the job needs more than one step.
 
@@ -125,7 +126,7 @@ A step skips any row where a step it depends on failed or was skipped, so nothin
 Read [providers.md](references/providers.md) before naming a model or quoting a price. It is the one place model names and prices are kept, and each row carries the date it was last checked. If that date is more than about two months old, or the user asks for a model that isn't listed, check the provider's pricing page (linked there) and say if you couldn't.
 
 - Start with the cheapest model that suits the job. Classification and extraction from short text rarely need more. Move up when the sample answers are wrong in ways a better prompt doesn't fix.
-- Most current models reason before answering, and those tokens are billed as output. For simple fields set the effort low; the exact setting for each provider is in providers.md.
+- Most current models reason before answering, and those tokens are billed as output. For simple fields (yes/no, a short list, a value copied from the text) set the effort low. Leave it at the default for a long list of categories or a judgement call, where low effort costs accuracy; if unsure, try both on the sample. The exact setting for each provider is in providers.md.
 - **Batch** (`batch=True`) halves the price and takes up to a day. Offer it when the job is large and nobody is waiting.
 - **Web search** (`grounding=True`) is for facts the row doesn't contain and the model may not know: recent news, small companies. It costs per search and is slower, so put it behind a gate where you can.
 - Caching is on by default: unchanged rows cost nothing on a re-run. Entries expire after an hour unless `cache_ttl` is raised (`0` keeps them), which is worth doing whenever the work will span more than a sitting.
@@ -147,6 +148,7 @@ for row_in, row_out in zip(plan.sample_rows, plan.sample_outputs):
 Then show the user two things: the sample answers beside their inputs, and the estimated cost in money.
 
 - `plan()` reports tokens. Convert them with the formula in [providers.md](references/providers.md#cost-estimation), give a rounded figure ("about £3"), and call it an estimate.
+- Five rows is a small sample when the model thinks: output tokens vary a lot between rows, so the estimate can miss in either direction. On a large job, sample about 20 rows, or give the estimate as a range.
 - It takes the first rows. If the file is sorted, or the first rows all look alike, run a varied handful through `pipeline.run()` first and look at those as well. They are cached, so they aren't paid for twice.
 - A gated step is costed as if every row passes. Scale it by the share you expect, and make sure at least one sample row passes the gate or its estimate is zero.
 - A step with `batch=True` submits a real batch and can take hours. Build the pipeline with `batch=False` for the trial, then switch it on and halve the estimate.
