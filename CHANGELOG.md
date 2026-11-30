@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- With no API key set, the skill explains why one is needed, estimates the cost from the user's own data and says how to set one up.
+
 ## [1.9.1] - 2026-11-29
 
 The skill is renamed `accrue-data-enrichment` so skill search can find it, and it moves to `plugins/accrue/` so it can be listed in the Claude plugin directory. No library code changes.

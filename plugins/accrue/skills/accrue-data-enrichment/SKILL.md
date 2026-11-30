@@ -27,7 +27,16 @@ python -c "import accrue; help(accrue.LLMStep)"   # likewise Pipeline.run, Pipel
 
 If accrue is missing or older than 1.9, install it with the extra for the provider in use: `pip install -U accrue` (OpenAI), `"accrue[anthropic]"` (Claude), `"accrue[google]"` (Gemini). Python 3.10+.
 
-The provider follows the model name, and so does the API key: `claude-*` needs `ANTHROPIC_API_KEY`, `gemini-*` needs `GOOGLE_API_KEY`, anything else needs `OPENAI_API_KEY`. Choose a model the user has a key for. Accrue does not load `.env` itself, so a script that relies on one starts with `from dotenv import load_dotenv; load_dotenv()`. If no key is set, stop and say which variable to set. Don't ask for the key in chat: it would end up in the transcript.
+The provider follows the model name, and so does the API key: `claude-*` needs `ANTHROPIC_API_KEY`, `gemini-*` needs `GOOGLE_API_KEY`, anything else needs `OPENAI_API_KEY`. Choose a model the user has a key for. Accrue does not load `.env` itself, so a script that relies on one starts with `from dotenv import load_dotenv; load_dotenv()`. Don't ask for a key in chat: it would end up in the transcript.
+
+**If no key is set**, look at the data and agree the fields first (steps 1 and 2 cost nothing). Then, before any paid call, tell the user:
+
+- **Why they need one.** Accrue calls the provider's API directly. A Claude or ChatGPT subscription doesn't cover that: an API key is billed separately, by usage, and may need prepaid credit.
+- **What their job is likely to cost.** `plan()` makes real calls, so it can't run yet. Work it out from their data: rows to send × (instructions and row text, at about 4 characters a token, plus the expected answer), priced for the model you chose from [providers.md](references/providers.md#models-and-prices). Count PDFs, web searches and multiple steps where the job has them. Show the row count and the model behind the figure, call it rough, and say `plan()` will measure it on a few rows before the full run. Don't quote a figure from another dataset.
+- **Where to get it:** [OpenAI](https://platform.openai.com/api-keys), [Anthropic](https://platform.claude.com/settings/keys) or [Google](https://aistudio.google.com/apikey). Recommend one provider that suits the job.
+- **How to set it.** Give the command for their shell with a placeholder, to run in their own terminal: `export OPENAI_API_KEY="..."`, or `$env:OPENAI_API_KEY = "..."` in PowerShell. Then they restart the agent from that terminal so it sees the key. If they use Claude Code on a subscription, warn them that setting `ANTHROPIC_API_KEY` can make Claude Code bill the API too. For a Claude model, use another name, such as `ACCRUE_ANTHROPIC_API_KEY`, and pass `api_key=os.environ["ACCRUE_ANTHROPIC_API_KEY"]` to each `LLMStep`.
+
+Then wait until they have set it. Check that the variable exists without printing its value.
 
 Install errors, proxies, certificates and sandbox problems are in [troubleshooting.md](references/troubleshooting.md).
 
