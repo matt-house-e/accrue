@@ -59,7 +59,7 @@ Read the header, the row count and a few rows. Don't load a large file into the 
 - **Every column of a row is sent on every call.** Pass only the columns the model needs, plus a key to join back on. It costs less, the answers are less noisy, and personal data that isn't needed (emails, phone numbers) stays at home.
 - **Enrich each distinct thing once.** If 12,000 contact rows cover 4,000 companies, or 5,000 listings repeat 300 descriptions, build a frame of the distinct inputs, enrich that, and merge the answers back. The cache does not do this for you: its key covers the whole row, so two rows that differ only by an ID are two paid calls. See [patterns.md](references/patterns.md#enrich-once-join-back).
 - **Rows with nothing to read** (empty text, no domain) should be skipped with `skip_if`, not sent. Tell the user how many there are.
-- **Documents.** One row per thing to extract, with a column holding its file path or paths (a contract and its amendments belong on one row).
+- **Documents.** One row per thing to extract, with a column holding its file path or paths (a contract and its amendments belong on one row). Give each row only the documents that answer it, in a sensible order, and say in the row what each one is ("base contract", "amendment, 2024"). Given a whole folder, the model takes answers from the wrong file. If you can't tell which files belong to a row, add a cheap selection step first.
 - **Sensitive data.** The rows go to the model provider. If the data is confidential, say so before the first call and let the user decide. Options are in [providers.md](references/providers.md#data-handling).
 
 ## 2. Design the fields
@@ -69,7 +69,7 @@ This step decides the quality of everything after it. Each field is a spec with 
 - **Prefer a closed set to free text.** An `enum` can be counted, filtered and compared between runs. Free text can't.
 - **Write the decision rule into the prompt**, with the boundary cases. "Urgent = no service, or a repeat contact about the same fault" beats "How urgent is it?". The model has only the prompt and the row: it cannot know your thresholds.
 - **Say where the answer may come from.** By default the model may fill a value from what it knows when the row doesn't contain it. That suits research (a company name in, its industry out) and is wrong for extraction, where a value that isn't on the page should come back empty. For extraction pass `outside_knowledge=False` to the step. It greatly reduces filling from memory but isn't a guarantee, so check extraction that matters. On accrue 1.8.0 and earlier that argument doesn't exist: put "Use only the text in the row. Do not use outside knowledge." in `system_prompt_header`, and check the sample closely, because the header is not reliably followed on Claude and Gemini models.
-- **Ask for the raw fact, and compute the rest in code.** Extract the price, the pack size and whether VAT is included, then do the division in a `FunctionStep` or pandas. Models are unreliable at arithmetic, and code can be checked.
+- **Ask for the raw fact, and compute the rest in code.** Extract the price, the pack size and whether VAT is included, then do the division in a `FunctionStep` or pandas. Models are unreliable at arithmetic, and code can be checked. The same goes for the user's rules and thresholds ("urgent = no service, or a second contact within 7 days"): extract the facts and apply the rule in code. Code gives the same answer every time, and when the rule changes you recompute without paying for the reads again. Only code a rule the user gave you, show it to them in plain words beside the fields, and keep it at the top of the script where they can change it.
 - **Keep it to fields that drive a decision.** Each one costs tokens on every row and is one more thing to check.
 
 ### When the answer isn't there
@@ -152,7 +152,7 @@ Then show the user two things: the sample answers beside their inputs, and the e
 - If every sample row fails on a step (a missing key does this), there is nothing to scale from: `plan.unestimated_steps` lists it and the total leaves it out. Fix the failure and plan again.
 - A second `plan()` over rows that are already cached reports zero. Pass `EnrichmentConfig(enable_caching=False)` to measure again.
 
-If the answers are wrong, fix the field prompts and try again before scaling: a mistake costs pennies here and the whole budget later. When accuracy matters (legal, financial, anything that will be acted on without review), ask the user to check 20 to 50 rows by hand before the full run. Save those rows with the right answers as a file, score each field against them, and report the numbers ([patterns.md](references/patterns.md#measure-against-checked-rows)). Keep the file: it is how the next prompt or model change gets measured. A small one-off job doesn't need this; reading the sample is enough.
+If the answers are wrong, fix the field prompts and try again before scaling: a mistake costs pennies here and the whole budget later. When accuracy matters (legal, financial, anything that will be acted on without review), ask the user to check 20 to 50 rows by hand before the full run. Save those rows with the right answers as a file, score each field against them, and report the numbers ([patterns.md](references/patterns.md#measure-against-checked-rows)). Keep the file: it is how the next prompt or model change gets measured. When the model and a checked row disagree, look at the source before changing the prompt: the checked row is wrong more often than you'd expect. A small one-off job doesn't need this; reading the sample is enough.
 
 ## 6. Run the rest
 
@@ -187,11 +187,11 @@ A run that finishes is not the same as a run that is right. Before reporting bac
 - Look at 10 to 20 output rows yourself, including some from the middle and the end.
 - For fields that matter, run the pipeline two or three times with separate `cache_dir`s and combine them with `accrue.merge_runs()`. Cells where the runs disagree are the ones a person should review.
 
-Then tell the user where the file is, how many rows were filled, failed or skipped and why, what it cost (convert `result.cost` the same way as the estimate), which rows deserve a second look, and how to run it again.
+Then tell the user where the file is, how many rows were filled, failed or skipped and why, what it cost (convert `result.cost` the same way as the estimate), which rows deserve a second look, and how to run it again. The cache is local (`~/.cache/accrue` by default), so a rerun on another machine pays again.
 
 ## Changing a pipeline that already exists
 
-Editing a step's fields, prompts, model or `provider_kwargs` changes its cache key, so that step is paid for again on every row. To add fields, add a new step and the old ones stay cached. After a prompt change, `accrue.compare(before, after).summary()` shows which rows and fields moved, but not whether they got better. If there is a file of checked rows, score against it before and after: that is how to tell an improvement from a reshuffle.
+Editing a step's fields, prompts, model or `provider_kwargs` changes its cache key, so that step is paid for again on every row. To add fields, add a new step and the old ones stay cached. After a prompt change, `accrue.compare(before, after).summary()` shows which rows and fields moved, but not whether they got better. If there is a file of checked rows, score against it before and after: that is how to tell an improvement from a reshuffle. Some cells move between identical runs anyway. When tuning prompts on fields that matter, rerun the sample once with the cache off before reading `compare()`: what moves then is noise, not your change. That is one more paid sample run, so say so, and skip it for one-off jobs.
 
 ## Reference files
 
