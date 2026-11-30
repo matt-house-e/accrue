@@ -14,7 +14,7 @@
 
 ## During a run
 
-- **"truncated at max_tokens" / "cut off at max_tokens" errors.** Reasoning tokens count against `max_tokens` (default 4000) and can use it up before the JSON is written. Raise `max_tokens` on the step (16000 is a safe start for Claude) and lower the effort setting (providers.md).
+- **"truncated at max_tokens" / "cut off at max_tokens" errors.** Reasoning tokens count against `max_tokens` and can use it up before the JSON is written. Raise `max_tokens` on the step and lower the effort setting (providers.md). On accrue 1.9.1 and earlier the default is 4000; 16000 is a safe start.
 - **A warning that the model "does not accept an explicit temperature".** Harmless. Reasoning models and Claude 5.x take no `temperature`, so accrue leaves it out and says so once.
 - **Rate-limit (429) errors.** Lower `max_workers` in `EnrichmentConfig`. Accrue retries with backoff, so a few are normal.
 - **Rows failing validation on a grounded Gemini step.** Grounding turns Google's strict schema off, so an off-list enum value fails after retries. Use a `web_search()` step feeding an ungrounded step.

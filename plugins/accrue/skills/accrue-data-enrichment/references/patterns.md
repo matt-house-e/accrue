@@ -66,7 +66,6 @@ pipeline = Pipeline([
             },
         },
         model="claude-haiku-5-5",
-        max_tokens=16000,
     ),
     LLMStep("deep_research",
         fields={
@@ -77,7 +76,6 @@ pipeline = Pipeline([
         depends_on=["classify"],
         run_if=lambda row, prior: prior.get("tier") == "Enterprise",
         model="claude-sonnet-5-5",
-        max_tokens=16000,        # Claude 5.x thinks by default; leave room
         grounding=True,
     ),
 ])
@@ -225,7 +223,7 @@ pipeline = Pipeline([
     LLMStep("extract", fields={
         "total": {"prompt": "Invoice total including tax", "type": "Number"},
         "due_date": {"prompt": "Payment due date", "type": "Date", "format": "YYYY-MM-DD"},
-    }, model="claude-sonnet-5-5", attachments="invoice", max_tokens=16000),
+    }, model="claude-sonnet-5-5", attachments="invoice"),
 ])
 ```
 
@@ -254,7 +252,7 @@ specs = {
     "auto_renewal_quote": "The sentence that answers the renewal question, copied exactly, with its clause number. Empty string if there is none.",
 }
 pipeline = Pipeline([
-    LLMStep("terms", fields=specs, model="claude-sonnet-5-5", max_tokens=16000, attachments="files",
+    LLMStep("terms", fields=specs, model="claude-sonnet-5-5", attachments="files",
             system_prompt_header="Answer only from the attached documents. Where an amendment changes a term, the amendment wins.",
             schema=describe_from_specs(Terms, specs), structured_outputs=True),
 ])

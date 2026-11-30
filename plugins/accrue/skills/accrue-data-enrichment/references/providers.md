@@ -72,7 +72,7 @@ LLMStep("analyze", fields={...}, model="llama3", base_url="http://localhost:1143
 
 ## Anthropic (Claude 5.x)
 
-- **Thinking is on by default.** Thinking tokens count against `max_tokens` and are billed as output. Accrue's default `max_tokens` is 4000, which a thinking model can use up before it writes the JSON; accrue then fails the row with a clear "cut off at max_tokens" error. Set `max_tokens=16000` (or more) on Claude steps.
+- **Thinking is on by default.** Thinking tokens count against `max_tokens` and are billed as output. Accrue's default `max_tokens` is 16000, which leaves room for it. If a row still runs out, accrue fails it with a clear "cut off at max_tokens" error: raise `max_tokens` or lower the effort. On accrue 1.9.1 and earlier the default is 4000, which a thinking model can use up before it writes the JSON, so set `max_tokens=16000` on Claude steps there.
 - **Long outputs need a timeout.** The Anthropic SDK refuses a non-streaming request it expects to take over ten minutes, which it works out from `max_tokens` (the line is at roughly 21,000). Above that, set a timeout: `client=AnthropicClient(timeout=600)`.
 - **Effort is the main cost control:**
   ```python

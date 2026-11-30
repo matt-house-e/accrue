@@ -106,7 +106,7 @@ LLMStep(
     depends_on: list[str] | None = None,
     model: str = "gpt-6-luna",                # claude-* → Anthropic, gemini-* → Google, else OpenAI
     temperature: float | None = None,         # falls back to config.temperature (0.2); not sent where the model rejects it
-    max_tokens: int | None = None,            # falls back to config.max_tokens (4000)
+    max_tokens: int | None = None,            # falls back to config.max_tokens (16000; 4000 on 1.9.1 and earlier)
     system_prompt: str | None = None,         # replaces the generated system prompt entirely
     system_prompt_header: str | None = None,  # adds a Context section to the generated prompt
     api_key: str | None = None,
@@ -153,7 +153,7 @@ class Company(BaseModel):
     employees: int | None
 
 specs = {"industry": "Primary industry", "employees": "Estimated headcount, or null"}
-LLMStep("firmo", fields=specs, model="claude-haiku-5-5", max_tokens=16000,
+LLMStep("firmo", fields=specs, model="claude-haiku-5-5",
         schema=describe_from_specs(Company, specs), structured_outputs=True)
 ```
 
@@ -183,7 +183,7 @@ Frozen dataclass: `row` (the input row), `prior_results` (merged outputs of the 
 
 ```python
 EnrichmentConfig(
-    max_tokens=4000, temperature=0.2, max_workers=10,
+    max_tokens=16000, temperature=0.2, max_workers=10,
     overwrite_fields=False,            # keep existing non-empty values in the input
     max_retries=3, retry_base_delay=1.0,
     on_error="continue",               # or "raise"
