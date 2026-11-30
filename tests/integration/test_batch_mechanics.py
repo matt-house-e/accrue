@@ -52,7 +52,7 @@ def test_batch_mechanics():
     assert messages[1]["role"] == "user"
     assert kwargs["model"] == "gpt-4.1-nano"
     assert kwargs["temperature"] == 0.2
-    assert kwargs["max_tokens"] == 4000
+    assert kwargs["max_tokens"] == 16000
     assert kwargs["response_format"] is not None
     print(f"  ✓ Messages: {len(messages)} messages, model={kwargs['model']}")
 

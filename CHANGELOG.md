@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behaviour changes
+- The default `max_tokens` is 16000, up from 4000, so a reasoning model has room to think and still write the JSON. Normal rows cost the same, because providers bill the tokens written; a runaway row can now write up to 16000 before it is stopped. Steps that leave `max_tokens` unset keep their cache entries. (#263)
+
 ## [1.9.1] - 2026-11-29
 
 The skill is renamed `accrue-data-enrichment` so skill search can find it, and it moves to `plugins/accrue/` so it can be listed in the Claude plugin directory. No library code changes.

@@ -334,7 +334,7 @@ LLMStep(
 | `depends_on` | Names of steps whose outputs this step needs. Resolved as DAG edges. |
 | `model` | Model identifier passed to the LLM provider. |
 | `temperature` | Sampling temperature. Falls back to `config.temperature`, then `0.2`. |
-| `max_tokens` | Maximum response tokens. Falls back to `config.max_tokens`, then `4000`. |
+| `max_tokens` | Maximum response tokens. Falls back to `config.max_tokens`, then `16000`. |
 | `system_prompt` | Tier 3 -- fully replaces the auto-generated system prompt. |
 | `system_prompt_header` | Tier 2 -- injected as a `# Context` section in the dynamic prompt. Ignored when `system_prompt` is set. |
 | `api_key` | Provider API key. Falls back to the relevant environment variable (e.g. `OPENAI_API_KEY`). |
@@ -511,7 +511,7 @@ Configuration dataclass for pipeline execution. All fields have sensible default
 @dataclass
 class EnrichmentConfig:
     # LLM
-    max_tokens: int = 4000
+    max_tokens: int = 16000
     temperature: float = 0.2
 
     # Concurrency
@@ -549,7 +549,7 @@ class EnrichmentConfig:
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `max_tokens` | `4000` | Maximum tokens for LLM output. |
+| `max_tokens` | `16000` | Maximum tokens for LLM output. |
 | `temperature` | `0.2` | LLM temperature. Low values (0.1--0.3) are best for structured enrichment. |
 | `max_workers` | `10` | Concurrent rows per step (semaphore bound). Production: 20--30. |
 | `overwrite_fields` | `False` | Whether to overwrite existing field values in the DataFrame. |
