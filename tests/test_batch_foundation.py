@@ -358,7 +358,7 @@ class TestBuildMessages:
 
         assert kwargs["model"] == "gpt-4.1-mini"
         assert kwargs["temperature"] == 0.2
-        assert kwargs["max_tokens"] == 4000
+        assert kwargs["max_tokens"] == 16000
         assert kwargs["response_format"] is not None
         assert kwargs["tools"] is None
 

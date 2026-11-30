@@ -157,7 +157,7 @@ class LLMStep:
             temperature: Sampling temperature.  Falls back to
                 ``config.temperature`` then ``0.2``.
             max_tokens: Maximum response tokens.  Falls back to
-                ``config.max_tokens`` then ``4000``.
+                ``config.max_tokens`` then ``16000``.
             system_prompt: **Tier 3** — fully replaces the auto-generated
                 system prompt.  Use only when the dynamic prompt builder
                 doesn't fit your needs.
@@ -657,7 +657,7 @@ class LLMStep:
         if max_tokens is None and ctx.config is not None:
             max_tokens = ctx.config.max_tokens
         if max_tokens is None:
-            max_tokens = 4000
+            max_tokens = 16000
 
         prompt = self._build_prompt(ctx)
         tools = self._build_tools_config()

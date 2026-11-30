@@ -40,7 +40,7 @@ class EnrichmentConfig:
     """
 
     # === LLM Configuration ===
-    max_tokens: int = 4000
+    max_tokens: int = 16000
     """Maximum tokens for LLM output."""
 
     temperature: float = 0.2

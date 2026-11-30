@@ -13,7 +13,7 @@ result = pipeline.run(data, config=config)
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `max_tokens` | `4000` | Max LLM output tokens |
+| `max_tokens` | `16000` | Max LLM output tokens |
 | `temperature` | `0.2` | LLM temperature (0.1--0.3 best for enrichment) |
 | `max_workers` | `10` | Concurrent rows per step |
 | `overwrite_fields` | `False` | Overwrite existing field values in the DataFrame |
@@ -82,7 +82,7 @@ Both `temperature` and `max_tokens` can be set at the step level or the config l
 
 1. **Step-level** (`LLMStep(temperature=0.5)`) -- highest priority.
 2. **Config-level** (`EnrichmentConfig(temperature=0.3)`) -- fallback.
-3. **Default** (`0.2` for temperature, `4000` for max_tokens) -- final fallback.
+3. **Default** (`0.2` for temperature, `16000` for max_tokens) -- final fallback.
 
 ```python
 # Step-level takes precedence
