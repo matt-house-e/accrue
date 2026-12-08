@@ -636,3 +636,87 @@ class TestAPIErrorLogsWarning:
 
         assert result == {"__web_context": "", "sources": []}
         assert any("web_search degraded" in r.message for r in caplog.records)
+
+
+# ---------------------------------------------------------------------------
+# Cache identity: the search settings are part of the FunctionStep cache key
+# ---------------------------------------------------------------------------
+
+
+class TestCacheIdentity:
+    """A changed search setting must not be answered from an older entry."""
+
+    @staticmethod
+    def _key(cache_version: str | None = None, **kwargs: Any) -> str:
+        from accrue import FunctionStep
+        from accrue.core.cache import _compute_step_cache_key
+
+        kwargs.setdefault("query", "Research {company}")
+        step = FunctionStep(
+            "research",
+            fn=web_search(**kwargs),
+            fields=["__web_context", "sources"],
+            cache_version=cache_version,
+        )
+        return _compute_step_cache_key(step, {"company": "Acme"}, {}, {})
+
+    def test_same_settings_same_key(self):
+        assert self._key() == self._key()
+        assert self._key(allowed_domains=["a.com"]) == self._key(allowed_domains=["a.com"])
+
+    def test_domain_restricted_and_unrestricted_differ(self):
+        assert self._key(allowed_domains=["example.com"]) != self._key()
+        assert self._key(blocked_domains=["example.com"]) != self._key()
+        assert self._key(allowed_domains=["a.com"]) != self._key(allowed_domains=["b.com"])
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"query": "Find news about {company}"},
+            {"model": "gpt-6"},
+            {"search_context_size": "high"},
+            {"include_sources": False},
+            {"user_location": {"country": "GB"}},
+            {"tool_type": "web_search_preview"},
+            {"max_tokens": 1000},
+            {"provider_kwargs": {"reasoning": {"effort": "low"}}},
+        ],
+    )
+    def test_each_setting_changes_the_key(self, kwargs):
+        assert self._key(**kwargs) != self._key()
+
+    def test_provider_and_max_searches_change_the_key(self):
+        pytest.importorskip("anthropic")
+        base = self._key(model="claude-haiku-5-5")
+        assert base != self._key()
+        assert self._key(model="claude-haiku-5-5", max_searches=2) != base
+
+    def test_custom_client_class_is_in_the_key(self):
+        class ClientA:
+            pass
+
+        class ClientB:
+            pass
+
+        a = self._key(client=ClientA(), model="m")
+        assert a == self._key(client=ClientA(), model="m")
+        assert a != self._key(client=ClientB(), model="m")
+
+    def test_api_key_is_not_in_the_key(self):
+        assert self._key(api_key="one") == self._key(api_key="two")
+
+    def test_an_option_the_provider_ignores_does_not_change_the_key(self):
+        pytest.importorskip("google.genai")
+        base = self._key(model="gemini-3.1-flash-lite")
+        assert self._key(model="gemini-3.1-flash-lite", allowed_domains=["a.com"]) == base
+
+    def test_cache_version_keeps_the_search_identity(self):
+        assert self._key("v1", allowed_domains=["a.com"]) != self._key("v1")
+        assert self._key("v1") != self._key("v2")
+        assert self._key("v1") != self._key()
+
+    def test_plain_function_step_has_no_identity(self):
+        from accrue import FunctionStep
+
+        step = FunctionStep("s", fn=lambda ctx: {}, fields=["f"])
+        assert step._fn_cache_identity is None

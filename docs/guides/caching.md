@@ -58,6 +58,9 @@ For FunctionStep:
 - Row data
 - Prior results
 - `cache_version` (if set)
+- For a `web_search()` step: the query template, model, provider, domain lists, location, `max_searches`, `max_tokens`, `include_sources` and `provider_kwargs`. The API key is not included, so a rotated key keeps the cache.
+
+Any other function is identified by its step name and `cache_version` only. Bump `cache_version` when its logic or its settings change.
 
 ### What is NOT in the cache key
 

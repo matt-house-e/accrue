@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behaviour changes
+- `web_search()` steps have a new cache key, so their cached rows run once more after upgrading. Other FunctionSteps keep their entries. (#277)
+
+### Fixed
+- **A changed `web_search()` setting is no longer answered from the cache.** The query, model, domain lists and the other search settings are part of the step's cache key, so adding `allowed_domains` to a step that already ran searches again. (#277)
+
 ## [1.10.0] - 2026-11-30
 
 Reasoning models get room to think by default, `plan()` estimates long shared prompts far more closely, and the skill carries lessons from testing it on real extraction and tagging jobs.
