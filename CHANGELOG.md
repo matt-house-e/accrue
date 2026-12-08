@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **A changed `web_search()` setting is no longer answered from the cache.** The query, model, domain lists and the other search settings are part of the step's cache key, so adding `allowed_domains` to a step that already ran searches again. (#277)
+- Checkpoint files are owner-only from the moment they are created. On Linux and macOS they were briefly readable by other users of the machine while being written. (#278)
 
 ## [1.10.0] - 2026-11-30
 

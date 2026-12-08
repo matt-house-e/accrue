@@ -282,6 +282,49 @@ class TestAtomicWrite:
         saved = json.loads(original_content)
         assert saved["completed_steps"] == ["step1"]
 
+    @staticmethod
+    def _save(mgr):
+        return mgr.save_step(
+            data_identifier="data",
+            category="cat",
+            step_name="step1",
+            step_row_results=[{"v": 1}, {"v": 2}],
+            total_rows=2,
+            fields_dict=FIELDS,
+            existing_completed=[],
+            existing_results={},
+        )
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+    def test_temp_file_is_owner_only_before_replace(self, tmp_path):
+        """The temp file is 0600 from creation, not only after it is moved into place."""
+        mgr = _make_mgr(tmp_path)
+        seen: list[int] = []
+        real_replace = os.replace
+
+        def spy(src, dst):
+            seen.append(os.stat(src).st_mode & 0o777)
+            real_replace(src, dst)
+
+        old_umask = os.umask(0o022)
+        try:
+            with patch("accrue.core.checkpoint.os.replace", side_effect=spy):
+                assert self._save(mgr) is True
+        finally:
+            os.umask(old_umask)
+
+        assert seen == [0o600]
+        assert (tmp_path / "data_cat_checkpoint.json").stat().st_mode & 0o777 == 0o600
+
+    def test_newlines_are_written_once(self, tmp_path):
+        """The file goes through one newline translation, on every platform."""
+        mgr = _make_mgr(tmp_path)
+        assert self._save(mgr) is True
+        raw = (tmp_path / "data_cat_checkpoint.json").read_bytes()
+        assert b"\r\r\n" not in raw
+        assert raw.count(b"\n") > 1
+        assert not list(tmp_path.glob("*.tmp"))
+
 
 # -- strict resume validation ------------------------------------------------
 
