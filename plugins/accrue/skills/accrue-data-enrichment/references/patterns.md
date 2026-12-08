@@ -131,7 +131,7 @@ pipeline = Pipeline([
 
 ## Search Then Analyse (`web_search`)
 
-`grounding=True` is simpler for most pipelines. `web_search()` returns a function for a `FunctionStep` that searches on its own (Anthropic, OpenAI or Google, picked from the model name), so the analysis step can run with `batch=True` at 50% off and the research is cached separately: a prompt change in the analysis step doesn't search again. The research cache does not notice a change to the query text or model, so pass `cache_version="v2"` to the `FunctionStep` when you edit either.
+`grounding=True` is simpler for most pipelines. `web_search()` returns a function for a `FunctionStep` that searches on its own (Anthropic, OpenAI or Google, picked from the model name), so the analysis step can run with `batch=True` at 50% off and the research is cached separately: a prompt change in the analysis step doesn't search again. The research cache key covers the query text, model and search settings, so editing one searches again on every row.
 
 ```python
 from accrue import FunctionStep, LLMStep, Pipeline, web_search
