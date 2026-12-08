@@ -318,16 +318,24 @@ class CheckpointManager:
         tmp_path = path.with_suffix(f"{path.suffix}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
         try:
             try:
-                with open(tmp_path, "w", encoding="utf-8") as f:
+                # Owner-only from creation: a plain open() is 0644 under the usual
+                # umask, readable by other users until a later chmod. O_BINARY
+                # (Windows) leaves newline handling to the text wrapper alone.
+                fd = os.open(
+                    tmp_path,
+                    os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0),
+                    0o600,
+                )
+                try:
+                    f = os.fdopen(fd, "w", encoding="utf-8")
+                except Exception:
+                    os.close(fd)
+                    raise
+                with f:
                     json.dump(payload, f, default=_typed_encoder, indent=2)
                     f.flush()
                     os.fsync(f.fileno())
                 os.replace(tmp_path, path)
-                if os.name == "posix":
-                    try:
-                        os.chmod(path, 0o600)
-                    except (OSError, NotImplementedError):
-                        pass
             except Exception:
                 tmp_path.unlink(missing_ok=True)
                 raise
