@@ -261,7 +261,8 @@ def _compute_step_cache_key(
 ) -> str:
     """Build the cache key for a step + row, duck-typing the step.
 
-    LLMStep has ``model`` and ``temperature``; FunctionStep has ``cache_version``.
+    LLMStep has ``model`` and ``temperature``; FunctionStep has ``cache_version``
+    and, for a callable built by ``web_search()``, that callable's settings.
     """
     if getattr(step, "model", None) is not None:
         # LLMStep path
@@ -312,8 +313,12 @@ def _compute_step_cache_key(
             provider_kwargs_hash=provider_kwargs_hash,
         )
     else:
-        # FunctionStep path
+        # FunctionStep path. A callable from a factory such as web_search() carries
+        # its settings; left out when there are none, so other keys do not move.
+        fn_identity = getattr(step, "_fn_cache_identity", None)
+        extra = {"fn_identity": fn_identity} if fn_identity is not None else {}
         return compute_cache_key(
+            **extra,
             step_name=step.name,
             row=row,
             prior_results=prior_results,

@@ -33,6 +33,7 @@ import os
 import uuid
 from typing import Any, Awaitable, Callable
 
+from ..core.cache import compute_cache_key
 from ..core.exceptions import ConfigurationError
 from ..steps.base import StepContext
 from ..steps.providers.anthropic import AnthropicClient
@@ -303,6 +304,20 @@ def web_search(
         web_context = f"<{boundary}>\n{web_text}\n</{boundary}>"
         return {"__web_context": web_context, "sources": sources}
 
+    # FunctionStep adds this to the cache key, so a changed search setting is a
+    # new entry. The tool is the one sent, so an option the provider ignores does
+    # not re-key. No API key: rotating one must not discard the cache. Hashed
+    # now, so nothing that later touches the tool or the kwargs can move the key.
+    _search._cache_identity = compute_cache_key(  # type: ignore[attr-defined]
+        query=query,
+        model=resolved_model,
+        provider=provider,
+        client=None if client is None else f"{type(client).__module__}.{type(client).__qualname__}",
+        tool=tool,
+        include_sources=include_sources,
+        max_tokens=max_tokens,
+        provider_kwargs=provider_kwargs or {},
+    )
     return _search
 
 

@@ -75,6 +75,9 @@ class FunctionStep:
         self.skip_if = skip_if
         self.run_on_upstream_error = run_on_upstream_error
         self._is_async = asyncio.iscoroutinefunction(fn)
+        # Settings a factory such as web_search() closed over. They go in the
+        # cache key beside cache_version, so changing one is a new entry.
+        self._fn_cache_identity: Any = getattr(fn, "_cache_identity", None)
 
     async def run(self, ctx: StepContext) -> StepResult:
         """Execute the wrapped callable and filter output to declared fields.
