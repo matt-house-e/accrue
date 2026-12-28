@@ -493,7 +493,7 @@ class TestMergeResultsIntoDf:
 
 
 class TestNanToNoneBoundary:
-    """DataFrame → row dict conversion must replace NaN/NaT/pd.NA with None."""
+    """Steps see NaN/NaT/pd.NA as None for both input formats."""
 
     def _make_pipeline(self, captured: list):
         """Return a pipeline that records ctx.row['x'] into *captured* by input index.
@@ -508,6 +508,26 @@ class TestNanToNoneBoundary:
             return {}
 
         return Pipeline([FunctionStep("capture", fn=fn, fields=[])])
+
+    @pytest.mark.asyncio
+    async def test_list_missing_values_are_none_only_for_steps(self):
+        values = [float("nan"), pd.NA, pd.NaT]
+        rows = [{"idx": i, "x": value} for i, value in enumerate(values)]
+        captured = [object()] * len(rows)
+        result = await self._make_pipeline(captured).run_async(rows)
+
+        assert all(value is None for value in captured)
+        for i, original in enumerate(values):
+            assert rows[i]["x"] is original
+            assert result.data[i]["x"] is original
+
+    @pytest.mark.asyncio
+    async def test_list_preserves_containers_and_falsy_values(self):
+        values = [np.array([1, 2]), [None, pd.NA], {"n": pd.NA}, "", False, 0]
+        rows = [{"idx": i, "x": value} for i, value in enumerate(values)]
+        captured = [object()] * len(rows)
+        await self._make_pipeline(captured).run_async(rows)
+        assert all(actual is original for actual, original in zip(captured, values))
 
     @pytest.mark.asyncio
     async def test_float_nan_becomes_none(self):
@@ -551,7 +571,8 @@ class TestNanToNoneBoundary:
         assert captured[1] is None, f"expected None, got {captured[1]!r}"
 
     @pytest.mark.asyncio
-    async def test_run_if_predicate_is_falsy_for_nan_was_none(self):
+    @pytest.mark.parametrize("as_list", [False, True])
+    async def test_run_if_predicate_is_falsy_for_nan_was_none(self, as_list):
         """run_if lambda receives None (not nan) so the predicate evaluates falsy."""
         skipped: list = []
 
@@ -570,7 +591,7 @@ class TestNanToNoneBoundary:
             ]
         )
         df = pd.DataFrame({"x": [1.0, float("nan"), 3.0]})
-        await p.run_async(df)
+        await p.run_async(df.to_dict("records") if as_list else df)
         # Middle row should be skipped — None is falsy, nan is truthy.
         # Compare as a set since completion order is non-deterministic under
         # the streaming worker pool.
