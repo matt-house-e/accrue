@@ -184,6 +184,18 @@ def _result_column(values: list[Any], index: pd.Index) -> pd.Series:
     return series
 
 
+def _list_rows_for_steps(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Match DataFrame missing values without changing output or checkpoint inputs."""
+    # pd.isna returns an array for list and array cells. Leave containers intact.
+    return [
+        {
+            key: None if pd.api.types.is_scalar(value) and pd.isna(value) else value
+            for key, value in row.items()
+        }
+        for row in rows
+    ]
+
+
 def _has_value(value: Any) -> bool:
     """Whether an existing input cell counts as set under ``overwrite_fields=False``.
 
@@ -1077,7 +1089,7 @@ class Pipeline:
         try:
             # Execute
             accumulated, errors, cost, step_elapsed = await self.execute(
-                rows=rows_data,
+                rows=_list_rows_for_steps(rows_data) if input_is_list else rows_data,
                 all_fields=all_fields,
                 config=config,
                 prior_step_results=prior_step_results,

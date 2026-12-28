@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Behaviour changes
+- Steps now see `None` for `NaN`, `pd.NA` and `NaT` in `list[dict]` input, as they do for a DataFrame. Fields the steps leave alone keep their original values. (#184)
 - `web_search()` steps have a new cache key, so their cached rows run once more after upgrading. Other FunctionSteps keep their entries. (#277)
 
 ### Fixed
